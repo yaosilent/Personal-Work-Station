@@ -1,0 +1,46 @@
+---
+description: Study Desk 项目协作约束（React + TS + Vite + Dexie，Local-first 学习工作台）
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Study Desk — Cursor 规则
+
+完整约定见根目录 [AGENTS.md](../../AGENTS.md)。以下是必须遵守的硬约束：
+
+1. **数据不丢**：多表写入必须事务；删除用软删除；备份/恢复先校验后写入；失败回滚。
+2. **UI 不直接碰 Dexie**：只调用 `src/db/repositories/*` 或 `src/services/*`。
+3. **schema 只追加版本**：禁止修改已发布的 `db.version(n)`；不得在升级中清库。
+4. **计时只信时间戳**：不得用 `setInterval` 累加；必须处理暂停、刷新恢复、跨午夜。
+5. **统计不造假**：完成率、专注时长、掌握度分开；证据不足显示「暂无足够数据」。
+6. **导入/删除不静默覆盖**：Markdown 导入必须预览确认；恢复必须危险确认。
+7. **无后端**：不引入 Node 服务、云数据库、账号、自动云同步；跨设备只走 `.studybox`。
+8. **不用 `localStorage` 存业务数据**；不把密钥、笔记、题目写进日志。
+9. **移动优先**：390px 无横向溢出；触控目标约 44px；重要操作不依赖 hover。
+10. **完成前验证**：`npm run typecheck && npm run lint && npm run test && npm run build`。
+
+## 常用命令
+
+```bash
+npm run dev
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+npm run log -- "本次迭代说明"
+```
+
+## 代码位置
+
+- 页面：`src/features/{today,planner,focus,knowledge,review,analytics,settings}/`
+- 数据访问：`src/db/repositories/`
+- 纯逻辑/服务：`src/domain/`、`src/services/`
+- 设计令牌：`src/styles/tokens.css`
+- 文档：`docs/`
+
+## 收尾清单
+
+- [ ] 更新 `docs/tasks.md`
+- [ ] `npm run log -- "..."`
+- [ ] 新坑写入 `docs/pitfalls.md`
+- [ ] 行为变化同步 `docs/requirements.md`

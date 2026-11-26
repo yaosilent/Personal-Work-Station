@@ -1,0 +1,174 @@
+# 架构说明与关键决策
+
+> 目标：让下一位协作者在不读完全部代码的情况下，知道「东西放在哪、为什么这样分层、哪些地方不能碰」。
+> 最后更新：2026-11-26
+
+## 1. 总体形态
+
+纯前端 SPA + PWA，无后端、无账号、无云数据库。所有业务数据在浏览器 IndexedDB；跨设备迁移靠手动 `.studybox` 文件。
+
+```text
+React 页面 / 组件
+      │  useLiveQuery / 事件
+      ▼
+features/* ──调用──► services/*（跨仓储流程）
+      │                 │
+      │                 ▼
+      └──────────► db/repositories/*（唯一数据访问层）
+                        │
+                        ▼
+                  Dexie / IndexedDB
+```
+
+单向依赖：`features → services/repositories → db`。反向依赖（db 引 UI、repository 引 React）禁止。
+
+## 2. 运行时组成
+
+| 层 | 位置 | 职责 |
+| --- | --- | --- |
+| 应用壳 | `src/app/App.tsx`、`src/components/layout/` | HashRouter、五页导航、错误边界、离线横幅 |
+| 页面 | `src/features/*/` | 组合查询、交互、局部状态；不写 Dexie 查询细节 |
+| 通用 UI | `src/components/ui/` | Toast、Modal、ConfirmDialog、状态徽章、空状态 |
+| Hooks | `src/hooks/` | 计时状态、当前时间、异步动作、在线状态 |
+| 服务 | `src/services/` | Markdown 解析/导入、`.studybox` 导出/校验/恢复 |
+| 领域纯函数 | `src/domain/` | 计时推导，不依赖 React/DOM |
+| 仓储 | `src/db/repositories/` | CRUD、事务、软删除、统计查询 |
+| Schema | `src/db/db.ts` | 表、索引、版本与迁移 |
+| 校验 | `src/db/validation.ts` | Zod 表单/导入 schema |
+
+## 3. 关键数据流
+
+### 3.1 读
+
+```text
+组件 useLiveQuery(() => repo.listX(dep), [dep])
+  → Dexie 查询
+  → 返回新数组/对象
+  → React 重渲染
+```
+
+`useLiveQuery` 的查询函数必须是纯读取；不要在里面对 db 写入，否则会自触发循环。
+
+### 3.2 写
+
+```text
+用户操作 → feature handler
+  → repository/service（Zod 校验 + 事务）
+  → Dexie 写入
+  → useLiveQuery 自动刷新
+  → toast / 关闭弹窗
+```
+
+多表写入示例：删除科目 → 软删科目 + 级联软删知识点 + 解除任务关联，必须在同一事务。
+
+### 3.3 计时
+
+```text
+startFocusSession: 写 StudySession(status=running, startedAt, lastResumedAt, accumulated=0)
+useFocusTimer: 每 500ms 触发渲染，但秒数 = getElapsedSeconds(session, now)
+pause: accumulated += now-lastResumedAt; lastResumedAt=null
+resume: lastResumedAt=now
+finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
+```
+
+`setInterval` 只负责让界面重绘，不负责累加事实。刷新后从 IndexedDB 恢复会话并按当前时间重算。
+
+## 4. 关键决策（ADR）
+
+### ADR-001：HashRouter 而非 BrowserRouter
+
+- 背景：应用可能部署在 GitHub Pages、对象存储、任意静态目录，无法保证服务器把所有路径重写到 `index.html`。
+- 决策：使用 `HashRouter`，URL 形如 `/#/plan`；PWA `start_url`/`scope` 用相对路径。
+- 代价：URL 不如 History 模式干净；分享链接带 `#`。
+- 结论：静态托管零配置优先，保留。
+
+### ADR-002：原生 CSS 设计系统，不引 UI 框架
+
+- 背景：移动端要求包体小、样式可控；页面数量有限。
+- 决策：`tokens.css` 定义颜色/间距/圆角/阴影，`components.css`/`pages.css` 用语义类名；不引 Tailwind、CSS-in-JS、组件库。
+- 代价：需要自己维护样式一致性；复杂组件要手写。
+- 约束：新增颜色必须进 token；响应式断点统一在 `layout.css`。
+
+### ADR-003：Repository 层隔离 Dexie
+
+- 背景：UI 直接操作 IndexedDB 会导致事务散落、难以测试、迁移困难。
+- 决策：所有表访问集中在 `src/db/repositories/`；跨表流程放 `services/`；组件只调函数。
+- 收益：schema 变更影响面小；数据层可用 fake-indexeddb 单测。
+
+### ADR-004：计时以时间戳为唯一事实
+
+- 背景：移动端锁屏/切后台会暂停 `setInterval`，靠 tick 累加会少算。
+- 决策：持久化 `startedAt/lastResumedAt/accumulatedSeconds`，显示时按 `now` 推导；tick 仅触发重绘。
+- 代价：需要处理时钟回拨、暂停、跨午夜；已封装在 `domain/timer.ts` 并测试。
+
+### ADR-005：MVP 备份是「整体替换」，不是同步
+
+- 背景：双设备合并需要 changeLog、tombstone、冲突 UI，复杂度高，容易静默覆盖。
+- 决策：`.studybox` 导入先完整校验，再单事务清空全部表并写入；保留本机 `deviceId`；导入前必须预览确认。
+- 代价：不能合并两台设备的修改；适合「手机导出 → PC 恢复」的单向迁移。
+- 后续：M6 在 `docs/sync-design.md` 设计增量合并，不直接改现有恢复逻辑。
+
+### ADR-006：Markdown 解析确定性，不依赖 AI
+
+- 背景：导入是数据入口，必须可预测、可测试、离线可用。
+- 决策：固定语法 + `parseMarkdownPlan` 纯函数 + `resolveParsedTasks` 纯函数 + 事务导入；AI 只作为未来可选增强。
+- 代价：语法表达力有限；复杂计划需要用户整理格式。
+
+### ADR-007：Zod 作为边界校验
+
+- 背景：表单、导入、备份都可能传入脏数据。
+- 决策：表单草稿、Markdown 解析结果、备份 manifest 在进入数据层前校验；错误转中文首条消息。
+- 注意：Zod 校验的是「形状/范围」，业务不变量（如父节点不能是自身）仍在仓储里判断。
+
+### ADR-008：PWA 只在生产构建启用
+
+- 背景：开发时 SW 缓存会让改动不生效，难以调试。
+- 决策：`devOptions.enabled=false`；`npm run build && npm run preview` 验证离线/安装。
+- 注意：`vite preview` 是 localhost，属于安全上下文，可用 SHA-256 与持久化存储 API。
+
+### ADR-009：MVP 不接真实 AI
+
+- 背景：AI 会引入密钥、CORS、数据外发、结果可靠性问题，不能阻塞核心闭环。
+- 决策：当前不实现 provider；未来按 `docs/requirements.md` 的 AI 约束接入 adapter，BYOK、最小上下文、Zod 校验、人工确认。
+
+## 5. 路由
+
+| 路径 | 页面 | 说明 |
+| --- | --- | --- |
+| `/` | TodayPage | 今日工作台 |
+| `/plan` | PlannerPage | 日视图、任务、Markdown 导入、待重新安排 |
+| `/knowledge` | KnowledgePage | 科目/知识树、详情、任务关联 |
+| `/review` | ReviewPage | 待复习、错题本、记录错题 |
+| `/settings` | SettingsPage | 偏好、备份/恢复、存储、危险操作 |
+| `*` | NotFoundPage | 404 回首页 |
+
+## 6. 状态管理
+
+- 服务端状态（实际是 IndexedDB）：`useLiveQuery`，无额外缓存层。
+- 页面局部状态：`useState`；跨组件少量用 props。
+- 全局只读上下文：`ToastProvider`。
+- 不引入 Redux/Zustand；如果未来需要跨页临时状态，优先放 URL 或 IndexedDB。
+
+## 7. 错误处理
+
+- 数据层抛 `AppError`（中文、可展示）；未知错误统一转「操作失败，请重试」。
+- 页面级渲染错误由 `AppErrorBoundary` 兜底，明确告知「本地数据未丢失」。
+- 异步动作：`useAsyncAction` 管 busy；按钮禁用防重复提交。
+- 导入/恢复：先校验后写入；失败不改变现有数据。
+
+## 8. 构建与部署
+
+```bash
+npm run build     # tsc -b && vite build → dist/
+npm run preview   # 本地预览生产包
+```
+
+部署：把 `dist/` 放到任意静态站点根目录；必须 HTTPS（localhost 例外）才能启用 SW、持久化存储、SHA-256。若部署在子路径，保持 `base` 默认相对路径并确认 `start_url: './'`。
+
+## 9. 已知架构债
+
+- 单 chunk 589 kB，未做路由级 lazy；移动首屏可继续优化。
+- `TodayPage` 同时承担较多查询与展示逻辑，后续可拆 `useTodayData`。
+- `demo.ts` 的种子数据是手写映射，新增字段时容易漏；后续可改为 fixtures JSON。
+- 统计仅近 7 天与全量知识点计数，未做时间序列/缓存。
+- 备份恢复未做「表内记录 schema 级」校验，仅校验顶层形状与 checksum；恶意但 checksum 正确的包仍可能写入异常字段（Dexie 会按索引写入）。

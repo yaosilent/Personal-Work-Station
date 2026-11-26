@@ -1,0 +1,489 @@
+import { useEffect, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import {
+  DatabaseBackup,
+  Download,
+  FileUp,
+  HardDrive,
+  Info,
+  RotateCcw,
+  Smartphone,
+  Trash2,
+} from 'lucide-react'
+import { ConfirmDialog } from '@/components/ui/Modal'
+import { useToast } from '@/components/ui/Toast'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { APP_NAME, APP_VERSION, FOCUS_PRESETS, MAX_FOCUS_MINUTES } from '@/config'
+import { db, SCHEMA_VERSION } from '@/db/db'
+import { exportJsonSnapshot } from '@/db/repositories/backup'
+import { clearAllUserData, resetToDemoData } from '@/db/repositories/demo'
+import {
+  getDefaultFocusMinutes,
+  getLastBackupAt,
+  setDefaultFocusMinutes,
+} from '@/db/repositories/settings'
+import {
+  exportStudyBox,
+  readStudyBoxFile,
+  restoreStudyBox,
+  type StudyBoxBundle,
+} from '@/services/studybox'
+import { formatTime } from '@/utils/date'
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+export function SettingsPage() {
+  const toast = useToast()
+  const { busy: exporting, run: runExport } = useAsyncAction()
+  const { busy: restoring, run: runRestore } = useAsyncAction()
+  const { busy: resetting, run: runReset } = useAsyncAction()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const defaultMinutes = useLiveQuery(() => getDefaultFocusMinutes(), [])
+  const lastBackupAt = useLiveQuery(() => getLastBackupAt(), [])
+  const counts = useLiveQuery(async () => {
+    const [subjects, nodes, tasks, sessions] = await Promise.all([
+      db.subjects.count(),
+      db.knowledgeNodes.count(),
+      db.tasks.count(),
+      db.studySessions.count(),
+    ])
+    return { subjects, nodes, tasks, sessions }
+  }, [])
+
+  const [minutes, setMinutes] = useState('25')
+  const [persisted, setPersisted] = useState<boolean | null>(null)
+  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [pendingRestore, setPendingRestore] = useState<StudyBoxBundle | null>(null)
+
+  useEffect(() => {
+    if (defaultMinutes !== undefined) setMinutes(String(defaultMinutes))
+  }, [defaultMinutes])
+
+  useEffect(() => {
+    if (!navigator.storage) return
+    void navigator.storage.persisted().then(setPersisted)
+    void navigator.storage.estimate().then((estimate) => {
+      if (estimate.usage !== undefined && estimate.quota !== undefined) {
+        setStorage({ usage: estimate.usage, quota: estimate.quota })
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      event.preventDefault()
+      setInstallEvent(event as BeforeInstallPromptEvent)
+    }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
+  }, [])
+
+  const saveMinutes = async () => {
+    const parsed = Number(minutes)
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > MAX_FOCUS_MINUTES) {
+      toast(`专注时长需要在 1–${MAX_FOCUS_MINUTES} 分钟之间`, { tone: 'error' })
+      return
+    }
+    try {
+      await setDefaultFocusMinutes(parsed)
+      toast('默认专注时长已保存')
+    } catch {
+      toast('保存失败，请重试', { tone: 'error' })
+    }
+  }
+
+  const requestPersistence = async () => {
+    if (!navigator.storage?.persist) {
+      toast('当前浏览器不支持持久化存储申请', { tone: 'error' })
+      return
+    }
+    try {
+      const granted = await navigator.storage.persist()
+      setPersisted(granted)
+      toast(granted ? '已申请持久化存储' : '浏览器暂未授予持久化，仍可正常使用')
+    } catch {
+      toast('申请失败，请稍后再试', { tone: 'error' })
+    }
+  }
+
+  const handleExport = () =>
+    runExport(async () => {
+      try {
+        const manifest = await exportJsonSnapshot()
+        const total = Object.values(manifest.recordCounts).reduce((sum, count) => sum + count, 0)
+        toast(`已导出 ${total} 条记录的快照`)
+      } catch {
+        toast('导出失败，请检查浏览器下载权限', { tone: 'error' })
+      }
+    })
+
+  const handleExportBox = () =>
+    runExport(async () => {
+      try {
+        const manifest = await exportStudyBox()
+        const total = Object.values(manifest.recordCounts).reduce((sum, count) => sum + count, 0)
+        toast(`已导出 .studybox（${total} 条记录）`)
+      } catch {
+        toast('导出失败，请检查浏览器下载权限', { tone: 'error' })
+      }
+    })
+
+  const handlePickRestore = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const bundle = await readStudyBoxFile(file)
+      setPendingRestore(bundle)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '读取备份失败', { tone: 'error' })
+    }
+  }
+
+  const handleRestore = () =>
+    runRestore(async () => {
+      if (!pendingRestore) return
+      try {
+        await restoreStudyBox(pendingRestore)
+        setPendingRestore(null)
+        toast('恢复完成，本地数据已替换为备份内容')
+      } catch {
+        toast('恢复失败，本地数据未被改动', { tone: 'error' })
+      }
+    })
+
+  const handleInstall = async () => {
+    if (!installEvent) return
+    try {
+      await installEvent.prompt()
+      const choice = await installEvent.userChoice
+      if (choice.outcome === 'accepted') toast('已开始安装')
+      setInstallEvent(null)
+    } catch {
+      toast('安装未完成，可从浏览器菜单手动添加', { tone: 'error' })
+    }
+  }
+
+  const handleClear = () =>
+    runReset(async () => {
+      try {
+        await clearAllUserData()
+        setConfirmClear(false)
+        toast('本地数据已清空，刷新后可重新开始')
+      } catch {
+        toast('清空失败，请重试', { tone: 'error' })
+      }
+    })
+
+  const handleResetDemo = () =>
+    runReset(async () => {
+      try {
+        await resetToDemoData()
+        setConfirmReset(false)
+        toast('已重置为示例数据')
+      } catch {
+        toast('重置失败，请重试', { tone: 'error' })
+      }
+    })
+
+  const usageText =
+    storage && storage.quota > 0
+      ? `${(storage.usage / 1024 / 1024).toFixed(2)} MB / ${(storage.quota / 1024 / 1024 / 1024).toFixed(1)} GB`
+      : '浏览器未提供存储用量'
+
+  return (
+    <>
+      <header className="page-head">
+        <div className="page-head-text">
+          <p className="eyebrow">Settings</p>
+          <h1 className="page-title">我的</h1>
+          <p className="page-sub">数据在你自己的设备上。备份与偏好都在这里管理。</p>
+        </div>
+      </header>
+
+      <div className="settings-grid">
+        <section className="card card-pad" aria-labelledby="preference-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="preference-heading" className="card-title">
+                学习偏好
+              </h2>
+              <p className="card-sub">专注计时默认时长，可在开始前临时调整。</p>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <p className="setting-label">默认专注时长</p>
+              <p className="field-hint">番茄钟打开时预选这个时长</p>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={MAX_FOCUS_MINUTES}
+                value={minutes}
+                onChange={(event) => setMinutes(event.target.value)}
+                style={{ width: 88, minHeight: 36 }}
+                aria-label="默认专注时长（分钟）"
+              />
+              <span className="field-hint">分钟</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={saveMinutes}>
+                保存
+              </button>
+            </div>
+          </div>
+
+          <div className="row" style={{ gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+            {FOCUS_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={`chip${Number(minutes) === preset ? ' is-active' : ''}`}
+                onClick={() => setMinutes(String(preset))}
+              >
+                {preset} 分钟
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="card card-pad" aria-labelledby="data-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="data-heading" className="card-title">
+                数据与备份
+              </h2>
+              <p className="card-sub">.studybox 是完整备份包，可在另一台设备恢复。</p>
+            </div>
+            <DatabaseBackup aria-hidden="true" className="push muted" size={18} />
+          </div>
+
+          <div className="metric-row">
+            <span>科目 / 知识点</span>
+            <strong>
+              {counts ? `${counts.subjects} / ${counts.nodes}` : '…'}
+            </strong>
+          </div>
+          <div className="metric-row">
+            <span>任务 / 专注记录</span>
+            <strong>
+              {counts ? `${counts.tasks} / ${counts.sessions}` : '…'}
+            </strong>
+          </div>
+          <div className="metric-row">
+            <span>上次导出</span>
+            <strong>
+              {lastBackupAt === undefined
+                ? '…'
+                : lastBackupAt
+                  ? formatTime(lastBackupAt)
+                  : '从未导出'}
+            </strong>
+          </div>
+
+          <div className="row" style={{ gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleExportBox}
+              disabled={exporting || restoring}
+            >
+              <Download aria-hidden="true" />
+              {exporting ? '导出中…' : '导出 .studybox'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={exporting || restoring}
+            >
+              <FileUp aria-hidden="true" />
+              导入恢复
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={handleExport}
+              disabled={exporting || restoring}
+            >
+              导出 JSON（只读）
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".studybox,application/zip"
+              hidden
+              onChange={(event) => {
+                void handlePickRestore(event.target.files?.[0])
+                event.target.value = ''
+              }}
+            />
+          </div>
+
+          <p className="field-hint" style={{ marginTop: 10 }}>
+            导入会完整替换这台设备上的数据（不是合并）。损坏或校验失败的文件不会写入任何内容。
+          </p>
+        </section>
+
+        <section className="card card-pad" aria-labelledby="storage-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="storage-heading" className="card-title">
+                本地存储
+              </h2>
+              <p className="card-sub">数据存放在 IndexedDB，不上传云端。</p>
+            </div>
+            <HardDrive aria-hidden="true" className="push muted" size={18} />
+          </div>
+
+          <div className="metric-row">
+            <span>存储状态</span>
+            <strong>
+              {persisted === null ? '检测中…' : persisted ? '已持久化' : '可被浏览器清理'}
+            </strong>
+          </div>
+          <div className="metric-row">
+            <span>已用空间</span>
+            <strong>{usageText}</strong>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ marginTop: 12 }}
+            onClick={requestPersistence}
+            disabled={persisted === true}
+          >
+            <Smartphone aria-hidden="true" />
+            {persisted ? '已申请持久化' : '申请持久化存储'}
+          </button>
+          <p className="field-hint" style={{ marginTop: 8 }}>
+            浏览器仍可能因空间不足清理数据。定期导出是唯一可靠的防丢手段。
+          </p>
+        </section>
+
+        <section className="card card-pad" aria-labelledby="danger-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="danger-heading" className="card-title">
+                示例与重置
+              </h2>
+              <p className="card-sub">会覆盖本地数据，操作前请先导出。</p>
+            </div>
+          </div>
+
+          <div className="stack" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setConfirmReset(true)}
+              disabled={resetting}
+            >
+              <RotateCcw aria-hidden="true" />
+              重置为示例数据
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => setConfirmClear(true)}
+              disabled={resetting}
+            >
+              <Trash2 aria-hidden="true" />
+              清空全部本地数据
+            </button>
+          </div>
+        </section>
+
+        <section className="card card-pad" aria-labelledby="install-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="install-heading" className="card-title">
+                安装到设备
+              </h2>
+              <p className="card-sub">Android Chrome 支持安装为独立窗口。</p>
+            </div>
+          </div>
+          {installEvent ? (
+            <button type="button" className="btn btn-primary" onClick={handleInstall}>
+              安装 {APP_NAME}
+            </button>
+          ) : (
+            <p className="field-hint">
+              若没有安装按钮：打开浏览器菜单，选择“添加到主屏幕”。iOS 需使用 Safari 的分享菜单。
+            </p>
+          )}
+        </section>
+
+        <section className="card card-pad" aria-labelledby="about-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="about-heading" className="card-title">
+                关于
+              </h2>
+              <p className="card-sub">Local-first 的个人学习工作台。</p>
+            </div>
+            <Info aria-hidden="true" className="push muted" size={18} />
+          </div>
+          <div className="metric-row">
+            <span>应用版本</span>
+            <strong>{APP_VERSION}</strong>
+          </div>
+          <div className="metric-row">
+            <span>数据 schema</span>
+            <strong>v{SCHEMA_VERSION}</strong>
+          </div>
+          <p className="field-hint" style={{ marginTop: 10 }}>
+            当前已接入任务、专注记录、知识树与 .studybox 备份；错题复习、同步与 AI 仍在后续里程碑。
+          </p>
+        </section>
+      </div>
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="清空全部本地数据？"
+        description="科目、知识点、任务、专注记录都会从这台设备删除，无法撤销。请先导出快照。"
+        confirmLabel="清空数据"
+        danger
+        busy={resetting}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={handleClear}
+      />
+
+      <ConfirmDialog
+        open={pendingRestore !== null}
+        title="用备份替换本地数据？"
+        description={
+          pendingRestore
+            ? `备份包含 ${Object.values(pendingRestore.manifest.recordCounts).reduce(
+                (sum, count) => sum + count,
+                0,
+              )} 条记录，导出时间 ${new Date(pendingRestore.manifest.exportedAt).toLocaleString()}。当前设备上的数据会被完整替换，且不会自动合并。`
+            : ''
+        }
+        confirmLabel={restoring ? '恢复中…' : '确认恢复'}
+        danger
+        busy={restoring}
+        onCancel={() => setPendingRestore(null)}
+        onConfirm={handleRestore}
+      />
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="重置为示例数据？"
+        description="现有本地数据会被清空并替换为示例科目、知识点与任务。请先导出快照。"
+        confirmLabel="重置"
+        danger
+        busy={resetting}
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={handleResetDemo}
+      />
+    </>
+  )
+}

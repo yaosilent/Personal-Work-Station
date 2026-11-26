@@ -1,0 +1,86 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearAllTables } from '@/db/db'
+import {
+  findActiveSession,
+  finishFocusSession,
+  listCompletedSessionsForDay,
+  pauseFocusSession,
+  resumeFocusSession,
+  startFocusSession,
+  sumFocusSecondsForDay,
+  sumFocusSecondsIncludingActive,
+} from '@/db/repositories/sessions'
+
+const at = (month: number, day: number, hour: number, minute: number) =>
+  new Date(2026, month - 1, day, hour, minute, 0, 0).getTime()
+
+let now = 0
+
+beforeEach(async () => {
+  await clearAllTables()
+  now = at(11, 26, 9, 0)
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('focus session repository', () => {
+  it('derives elapsed time from timestamps through pause and resume', async () => {
+    const started = await startFocusSession({ targetMinutes: 25 })
+    expect(started.status).toBe('running')
+    expect(started.targetSeconds).toBe(1500)
+
+    now += 60_000
+    const paused = await pauseFocusSession(started.id)
+    expect(paused.status).toBe('paused')
+    expect(paused.accumulatedSeconds).toBe(60)
+    expect(paused.pausedAt).toBe(now)
+
+    // 暂停期间时间不前进
+    now += 30_000
+    expect((await findActiveSession())?.accumulatedSeconds).toBe(60)
+
+    const resumed = await resumeFocusSession(started.id)
+    expect(resumed.status).toBe('running')
+    expect(resumed.lastResumedAt).toBe(now)
+
+    now += 90_000
+    const finished = await finishFocusSession(started.id)
+    expect(finished.status).toBe('completed')
+    expect(finished.elapsedSeconds).toBe(150)
+    expect(finished.accumulatedSeconds).toBe(150)
+    expect(finished.endedAt).toBe(now)
+    expect(await findActiveSession()).toBeNull()
+  })
+
+  it('allows only one active session per device', async () => {
+    await startFocusSession({ targetMinutes: 25 })
+    await expect(startFocusSession({ targetMinutes: 45 })).rejects.toThrow('已有进行中的专注会话')
+  })
+
+  it('recovers a running session after a reload and shows live seconds', async () => {
+    const started = await startFocusSession({ targetMinutes: 25 })
+    now += 125_000
+
+    const recovered = await findActiveSession()
+    expect(recovered?.id).toBe(started.id)
+    expect(await sumFocusSecondsIncludingActive('2026-11-26')).toBe(125)
+    expect(await sumFocusSecondsForDay('2026-11-26')).toBe(0)
+  })
+
+  it('attributes a cross-midnight session to the day it ends', async () => {
+    now = at(11, 26, 23, 50)
+    const started = await startFocusSession({ targetMinutes: 20 })
+
+    now = at(11, 27, 0, 20)
+    const finished = await finishFocusSession(started.id)
+    expect(finished.elapsedSeconds).toBe(30 * 60)
+
+    expect(await listCompletedSessionsForDay('2026-11-26')).toHaveLength(0)
+    const nextDay = await listCompletedSessionsForDay('2026-11-27')
+    expect(nextDay).toHaveLength(1)
+    expect(await sumFocusSecondsForDay('2026-11-27')).toBe(30 * 60)
+  })
+})

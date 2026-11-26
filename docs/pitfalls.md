@@ -28,16 +28,15 @@
 ### A-04 Lint 扫描到临时浏览器目录
 
 - **现象**：本地跑 Chrome 调试后 `oxlint` 报 3000+ warnings（扫描 `.chrome-profile` 里的扩展压缩文件）。
-- **处理**：删除 `.chrome-profile`；`.gitignore` 应忽略本地调试产物。当前 `npm run lint` 为 0 error / 25 warning，均为 React hooks 规则提示。
+- **处理**：删除 `.chrome-profile`；`.gitignore` 应忽略本地调试产物。当前 `npm run lint` 为 0 error / 26 warning，均为 React hooks 规则提示。
 - **状态**：临时目录已清理；后续不要把调试 profile 放项目根目录。
 
 ### A-05 单 chunk 偏大
 
-- **现象**：生产 JS 约 589 kB（gzip 183 kB），Vite 提示超过 500 kB。
+- **现象**：路由拆包前生产 JS 约 589 kB（gzip 183 kB），Vite 提示超过 500 kB。
 - **原因**：所有页面静态 import，未做路由级拆分。
-- **临时处理**：接受；移动端可用但首屏非最优。
-- **待办**：`React.lazy` + `Suspense` 拆 Today/Planner/Knowledge/Review/Settings；把图表/统计按需加载。
-- **状态**：未解决（P0-15）。
+- **处理**：`React.lazy` + `Suspense` 拆五个页面，入口降至约 274 kB（gzip 88 kB）。
+- **状态**：已解决（P0-15）；设置页因备份/AI 逻辑仍是较大 chunk，可继续按功能拆。
 
 ## B. 数据与 Dexie
 
@@ -77,8 +76,23 @@
 ### B-06 恢复是整体替换，不是合并
 
 - **风险**：用户以为「导入」会合并两台设备的数据，结果本机被清空。
-- **处理**：导入前预览记录数与导出时间，危险确认文案明确「完整替换，不合并」；事务失败回滚。
-- **状态**：UI 已提示；M6 才做增量合并。
+- **处理**：导入前预览记录数与导出时间，危险确认文案明确「完整替换，不合并」；事务失败回滚。另提供独立「合并包」入口，按实体对比并在预览中逐项处理冲突。
+- **状态**：替换与合并已分流；文案在设置页说明。
+
+### B-08 合并包的两个隐蔽 bug
+
+- **现象 1**：两台设备数据完全相同，却因为对象键顺序不同被列为冲突。
+- **处理 1**：比较前递归按 key 排序（`canonical()`），只比内容。
+- **现象 2**：科目被删除后，任务仍引用其子知识点；清理逻辑把刚软删的节点又算成 active。
+- **处理 2**：`isNodeReachable` 沿父链（含环检测）判断可达性，整棵子树软删；`activeNodeIds` 只收仍可达节点。
+- **状态**：已修复，sync.test 覆盖键顺序与级联清理。
+
+### B-09 当前合并是整包快照，不是 changeLog 增量
+
+- **现状**：`exportMergePackage` 导出全部表；`buildMergePreview` 在内存中逐表比较。没有使用 `changeLog` 做增量，包大时开销与流量都高。
+- **影响**：数据量数千级时仍可用但会变慢；不是实时/后台同步。
+- **待办**：按 `docs/sync-design.md` 实现 changeLog + tombstone 增量包；保留现有整包路径作为降级。
+- **状态**：有意的 MVP 折中，已在 README/requirements 标注。
 
 ### B-07 备份包只校验顶层形状
 
@@ -104,11 +118,10 @@
 
 ### C-03 跨午夜的活动会话归属
 
-- **现象**：23:50 开始、00:20 结束的会话，在「今日」统计里整段算到结束日（或开始日，取决于查询）。
-- **原因**：当前按 `endedAt`/`startedAt` 落日统计，没有按区间切分。
-- **处理**：记录为已知限制；MVP 不拆分。
-- **待办**：按 `[startedAt, endedAt]` 与自然日交集计算，或明确标注「按结束时间归属」。
-- **状态**：未解决（P1-04）。
+- **现象**：23:50 开始、00:20 结束的会话，早期版本在「今日」统计里整段算到结束日。
+- **原因**：起初按 `endedAt`/`startedAt` 落日统计，没有按区间切分。
+- **处理**：`StudySession.segments` 记录每次运行区间；`getSessionSecondsWithinRange` 与自然日求交集，今日统计、近 7 天统计、已完成会话列表都按交集归账。旧记录无 `segments` 时退回 `startedAt..endedAt` 近似，仍能正确切分。
+- **状态**：已修复；sessions.test 覆盖「活动中的会话」与「已结束的会话」两种跨午夜场景。
 
 ### C-04 提前结束的会话
 
@@ -180,6 +193,13 @@
 - **处理**：导出时回退 FNV-1a；导入按 manifest 算法校验，SHA 包在无 subtle 环境直接报错。
 - **状态**：已处理。
 
+### E-06 AI BYOK 的密钥与 CORS
+
+- **密钥**：只存 `sessionStorage`（`study-desk.ai.byok`）+ 模块内存兜底，不进 IndexedDB、`.studybox`、日志；关闭标签页即失效。
+- **CORS**：浏览器直连第三方 API 可能被拦截，错误提示需区分“网络/CORS”和“Key 无效”，不能静默失败。
+- **数据范围**：请求只发送用户当前输入与 system prompt；不自动附带本地笔记/错题全集。
+- **状态**：已实现；真实 provider 依赖对方 CORS 配置，无法在本机保证。
+
 ## F. UI / 交互
 
 ### F-01 移动端顶部日期重复
@@ -217,13 +237,13 @@
 
 ## G. 待重构点（按优先级）
 
-1. **路由级代码分割**：`src/app/App.tsx` 静态 import 五个页面 → `lazy` + `Suspense`，目标是首屏 JS 明显下降。
+1. **路由级代码分割**：✅ 五页已 `lazy` + `Suspense`，入口从 589 kB 降至 274 kB；可继续拆设置页内部的备份/AI 逻辑。
 2. **`TodayPage` 拆分**：查询与派生数据抽 `useTodayData`，展示拆 `TodayHeader/Stats/TaskList/RecentSessions`。
 3. **计时结算服务化**：把「到点自动结束」从 `FocusCard` effect 移到 `services/focus.ts`，加幂等与失败重试。
-4. **跨午夜统计**：`getFocusSummary` 与今日统计按自然日交集计算，而不是整段归属。
+4. **跨午夜统计**：✅ 已完成；`segments` + `getSessionSecondsWithinRange` 按自然日交集计算，覆盖今日与近 7 天。
 5. **备份字段级校验**：为每张表定义轻量 schema，导入前逐行校验/修正，拒绝脏数据。
 6. **导入历史 UI**：展示 `plans`，支持查看原文与重新预览导入。
 7. **统一错误文案**：`AppError` 之外的未知错误目前多为兜底文案，后续加错误码便于排查。
-8. **测试补齐**：仓储软删除/级联、计时集成、备份往返、组件交互。
+8. **测试补齐**：✅ 已补仓储软删除/级联、计时集成、备份往返、合并分类/幂等、TaskItem 组件；仍缺弹窗焦点、复习间隔上限。
 9. **演示数据 fixtures 化**：`demo.ts` 手写种子易漏字段，改为 JSON fixtures + 类型校验。
 10. **Lint 警告清零**：优先修 `no-children-prop` 与可缓存的 `useMemo` 依赖；`set-state-in-effect` 逐项评估。

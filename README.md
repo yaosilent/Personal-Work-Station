@@ -13,8 +13,9 @@
 - **知识中心**：科目与树形知识点 CRUD、移动、软删除、搜索、状态与笔记；任务可关联多个知识点。
 - **复习与错题**：记录题目、我的答案、正确答案、错因；每次作答追加 Attempt；简单间隔复习（困难 1 天 / 一般翻倍 / 容易三倍）；正确率证据不足时明确显示「暂无足够数据」。
 - **统计**：计划完成率、实际专注时长、科目时间分配、知识点状态、测试正确率分开呈现，不互相换算。
-- **备份与恢复**：`.studybox` ZIP（manifest + data + checksum）完整导出；导入前预览记录数，确认后事务性整体恢复；另可导出只读 JSON 快照。
-- **PWA**：Manifest、Service Worker、离线壳、安装入口、图标；HashRouter 适配静态托管。
+- **备份、合并与恢复**：`.studybox` ZIP（manifest + data + checksum）完整导出；导入前预览记录数，确认后事务性整体恢复；另可导出只读 JSON 快照。M6 起支持单独的「合并包」：按实体对比、删除优先、冲突逐项选择后事务合并，不静默覆盖。
+- **AI 接口边界**：设置页可选「本地 Mock」或「OpenAI 兼容 BYOK」。Mock 不联网；真实调用只把当前输入发给所填服务，密钥仅存当前标签页 `sessionStorage`，关闭即失效；AI 不会自动写任务、复习或掌握度。
+- **PWA**：Manifest、Service Worker、离线壳、安装入口、图标；HashRouter 适配静态托管；五个页面路由级懒加载。
 
 ## 快速开始
 
@@ -53,7 +54,7 @@ src/
   components/     ui / layout 通用组件
   features/       today / planner / focus / knowledge / review / analytics / settings
   db/             schema、校验、repositories（唯一数据访问层）
-  services/       markdown-import、studybox 备份
+  services/       markdown-import、studybox 备份、sync 合并、ai provider
   domain/         计时等纯领域逻辑
   hooks/          useLiveQuery 封装与通用 hooks
   styles/         设计令牌与页面样式
@@ -66,15 +67,18 @@ scripts/          图标生成、CHANGELOG 追加
 
 - 业务数据只写入 IndexedDB（数据库 `study-desk`），不使用 `localStorage` 存业务数据。
 - 不包含账号、云数据库、自动云同步；跨设备迁移靠手动导出/导入 `.studybox`。
-- 备份是**整体替换**，不是合并；导入会先清空本机数据再写入，失败整体回滚。
+- 完整备份是**整体替换**，不是合并；导入会先清空本机数据再写入，失败整体回滚。「合并包」才做实体级合并，冲突默认跳过、由你逐项选择。
+- AI 是可选 BYOK：密钥只放 `sessionStorage`，不进 IndexedDB / `.studybox` / 日志；浏览器直连可能被 CORS 拦截。
 - 浏览器存储可能被系统回收。建议在「我的」里申请持久化存储，并定期导出 `.studybox`。
 
 ## 当前边界
 
-- MVP 不含 AI 调用、双设备增量合并、FSRS、通知/后台计时、OCR、番茄 ToDo 联动。
+- 同步是**文件包合并**，不是后台/实时同步；没有 changeLog 增量，包大时整包对比。
+- AI 只提供 provider 边界、Mock 与聊天补全调用，尚未接入「AI 解析计划 / 出题 / 归因」主流程。
+- 不含 FSRS、通知/后台计时、OCR、番茄 ToDo 联动。
 - 通知与后台属于渐进增强；计时的正确性只依赖时间戳，不依赖页面常开。
-- 尚未做真机（Android / HarmonyOS 平板）实机验证；响应式已在 390px 与桌面宽度用无头浏览器检查。
-- 生产包单 chunk 约 589 kB（gzip 183 kB），后续用路由级 `lazy` 拆分。
+- 尚未做真机（Android / HarmonyOS 平板）实机验证；响应式已在 320–1440px 用无头浏览器检查。
+- 入口 JS 约 274 kB（gzip 88 kB），五个页面已按路由拆包；设置页因包含备份与 AI 逻辑仍是较大 chunk。
 
 ## 文档索引
 

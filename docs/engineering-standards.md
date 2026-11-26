@@ -13,7 +13,8 @@
 | 数据 | IndexedDB + Dexie 4 | `src/db/db.ts` 唯一 schema；`dexie-react-hooks` 订阅 |
 | 校验 | Zod 4 | 表单与导入边界统一走 `src/db/validation.ts` |
 | 日期 | date-fns + 本地日期工具 | 业务日期用 `YYYY-MM-DD` 字符串，时间戳用毫秒 |
-| 压缩 | fflate | `.studybox` ZIP，无 Node 依赖 |
+| 压缩 | fflate | `.studybox` ZIP 与合并包，无 Node 依赖 |
+| AI | fetch + Zod | Mock / OpenAI 兼容 BYOK；不引 SDK，密钥只存 sessionStorage |
 | PWA | vite-plugin-pwa / Workbox | 只在生产构建启用 SW |
 | 图标 | lucide-react | 不手写重复 SVG |
 | 测试 | Vitest + Testing Library + fake-indexeddb | 纯函数与数据层优先 |
@@ -66,8 +67,9 @@ src/
 4. schema 变更只能**追加** `db.version(n+1)`；禁止修改已发布版本的 stores；升级不得清库；任何 schema 变更同步更新 `docs/data-model.md`。
 5. 多表写入必须在 `db.transaction('rw', ...)` 内；失败回滚，不允许半写状态。
 6. 不用 `localStorage`/`sessionStorage` 存业务数据；设置项也走 `settings` 表。
-7. 备份/恢复是整体替换，不是 merge；`.studybox` 必须校验 manifest、版本、表名、结构与 checksum。
-8. 不把 API Key、笔记全文、题目内容写进日志或错误上报。
+7. 完整备份/恢复是整体替换，不是 merge；`.studybox` 必须校验 manifest、版本、表名、结构与 checksum。合并包（formatVersion=2）只走 `buildMergePreview → applyMerge`，不得调用恢复入口。
+8. 合并不静默采用任一方：冲突默认跳过，用户逐项选择；追加型实体按 ID 去重；写入必须单事务。
+9. 不把 API Key、笔记全文、题目内容写进日志或错误上报。AI Key 只能放 `sessionStorage`，不得进入 IndexedDB/备份包。
 
 ## 5. 计时规则（最容易写错）
 
@@ -75,8 +77,16 @@ src/
 - 展示秒数调用 `getElapsedSeconds/getRemainingSeconds/getProgress`；**禁止**用 `setInterval` 自增作为事实来源。
 - 暂停时把当前区间累加进 `accumulatedSeconds` 并清空 `lastResumedAt`；恢复时写新的 `lastResumedAt`。
 - 同设备只允许一个活动会话；开启前查 `findActiveSession()`。
-- 跨午夜、刷新、锁屏、休眠都按时间戳计算；测试必须覆盖。
+- 跨午夜、刷新、锁屏、休眠都按时间戳计算；`segments` 记录运行区间，日用统计按自然日交集切分；测试必须覆盖。
 - 到点自动结算只作为体验增强；失败要提示用户手动结束，不能丢记录。
+
+## 5.1 AI 规则
+
+- 默认 Mock，不联网；真实 provider 必须由用户显式选择并填 Base URL / 模型 / Key。
+- Key 只进 `sessionStorage` + 内存兜底；禁止写日志、IndexedDB、`.studybox`。
+- 只发送当前请求所需的最小上下文，不自动附带全量笔记/错题。
+- 输出必须可拒绝；AI 不得直接写任务/复习/掌握度，必须先展示、由用户确认。
+- 捕获 401/403 与 CORS/网络错误并给可读提示，不吞错。
 
 ## 6. React 规范
 
@@ -149,7 +159,7 @@ src/
 - ❌ 用 `setInterval` 累加作为计时事实来源。
 - ❌ UI 组件直接 `db.tasks.put(...)` 或绕过 repository。
 - ❌ 修改已发布 Dexie 版本的 stores；在 upgrade 中清库。
-- ❌ 静默覆盖用户数据；导入/恢复不做预览与确认。
+- ❌ 静默覆盖用户数据；导入/恢复不做预览与确认；合并冲突自动采用任一方。
 - ❌ 用学习时长推算掌握度，或伪造正确率/掌握分。
 - ❌ 把 AI 输出直接写入掌握状态或永久修改计划。
 - ❌ 引入后端、云数据库、账号体系、自动云同步。

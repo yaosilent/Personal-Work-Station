@@ -46,9 +46,13 @@ try {
 }
 
 const heading = `## ${date.replaceAll('/', '-')}`
-const entry = [`### ${time} · ${message}`, branch && branch !== 'HEAD' ? `- 分支：\`${branch}\`` : '', '']
-  .filter(Boolean)
-  .join('\n')
+const entry =
+  [
+    `### ${time} · ${message}`,
+    branch && branch !== 'HEAD' ? `- 分支：\`${branch}\`` : '',
+  ]
+    .filter(Boolean)
+    .join('\n') + '\n'
 
 const current = readFileSync(file, 'utf8')
 if (!current.includes(marker)) {

@@ -76,6 +76,12 @@ export interface Plan extends BaseRecord {
 
 export type FocusSessionStatus = 'running' | 'paused' | 'completed' | 'abandoned'
 
+/** 一段连续专注区间；用于把跨午夜会话精确拆到不同日期。 */
+export interface FocusSegment {
+  start: number
+  end: number
+}
+
 export interface StudySession extends BaseRecord {
   taskId: ID | null
   subjectId: ID | null
@@ -90,6 +96,8 @@ export interface StudySession extends BaseRecord {
   endedAt: number | null
   /** 结束时的实际总秒数 */
   elapsedSeconds: number
+  /** 已完成的连续区间；旧记录可能缺失，缺失时退回时间戳近似 */
+  segments?: FocusSegment[]
   note: string
 }
 
@@ -98,12 +106,7 @@ export interface StudySession extends BaseRecord {
 /* ------------------------------------------------------------------ */
 
 export type ErrorType =
-  | 'concept'
-  | 'principle'
-  | 'implementation'
-  | 'reading'
-  | 'calculation'
-  | 'other'
+  'concept' | 'principle' | 'implementation' | 'reading' | 'calculation' | 'other'
 
 export interface Question extends BaseRecord {
   subjectId: ID | null

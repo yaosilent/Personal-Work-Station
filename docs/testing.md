@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | 纯函数单测 | Vitest | 计时推导、Markdown 解析、去重 | 已覆盖 |
 | 服务/数据层 | Vitest + fake-indexeddb | 导入事务、备份校验与恢复 | 已覆盖基础 |
-| 组件测试 | Testing Library | 表单校验、列表交互、空状态 | 未开始 |
+| 组件测试 | Testing Library | 表单校验、列表交互、空状态 | 已覆盖 TaskItem 基础交互 |
 | 端到端 | Playwright（待引入） | 完整验收日、离线、移动视口 | 用无头 Chrome 手工替代 |
 | 真机 | Android Chrome / HarmonyOS 浏览器 | 触控、安装、锁屏计时 | 未执行 |
 
@@ -23,14 +23,14 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-26）：
+当前基线（2026-11-26 23:33）：
 
 ```text
-Test Files  4 passed (4)
-Tests       23 passed (23)
+Test Files  8 passed (8)
+Tests       38 passed (38)
 typecheck   passed
-lint        0 errors / 25 warnings
-build       passed；入口 JS 274.13 kB (gzip 88.26 kB)，precache 31
+lint        0 errors / 26 warnings
+build       passed；入口 JS 274.15 kB (gzip 88.28 kB)，precache 31
 ```
 
 ## 3. 已覆盖用例
@@ -62,12 +62,39 @@ build       passed；入口 JS 274.13 kB (gzip 88.26 kB)，precache 31
 - 篡改字节/无法解析时拒绝，数据库保持为空。
 - 种子数据导出→恢复：14 张表逐表计数/内容比对，恢复前多出的数据被替换。
 
-### 3.4 `src/db/repositories/sessions.test.ts`（4）
+### 3.4 `src/db/repositories/sessions.test.ts`（5）
 
 - 60s 运行 + 暂停 30s + 90s 运行 → 结束 `elapsedSeconds=150`，暂停不计时。
 - 同一设备第二个 `startFocusSession` 被拒。
 - 刷新后 `findActiveSession` 恢复运行中会话，进行中秒数实时可见。
 - 23:50 开始、次日 00:20 结束 → 只归入结束日，前一天为 0。
+- 活动中的跨午夜会话按 `segments` 切分：26 日 600s、27 日 1200s，暂停后不再增长。
+
+### 3.5 `src/db/repositories/repositories.test.ts`（3）
+
+- 软删科目：知识点级联软删，任务保留但 `subjectId` 置空、`knowledgeIds` 清空。
+- 软删知识点：只影响子树，其他任务关联保持不变。
+- 软删任务：从按日列表/待重新安排消失，恢复后回到列表。
+
+### 3.6 `src/services/sync.test.ts`（5）
+
+- 预览分类：新增、删除、冲突、追加、完全相同；源设备/导出时间/校验和透传。
+- 应用合并：新增 + 采用对方 + 追加；再次导入无变化（幂等）。
+- 冲突默认跳过：不覆盖本机。
+- 对象键顺序不同不产生假冲突。
+- 科目删除级联知识点子树，并清空任务引用。
+
+### 3.7 `src/services/ai/provider.test.ts`（3）
+
+- Mock 返回 `isMock=true` 且不联网。
+- OpenAI 兼容配置缺 Base URL 时拒绝。
+- 密钥只进 sessionStorage，可读取/清除。
+
+### 3.8 `src/features/planner/TaskItem.test.tsx`（3）
+
+- 展示元数据、最多 2 个知识点、Markdown 来源 badge。
+- 勾选/编辑/删除回调。
+- 完成状态 `aria-checked` 与 `.done` 样式。
 
 ## 4. 测试补齐清单（按优先级）
 
@@ -76,13 +103,13 @@ build       passed；入口 JS 274.13 kB (gzip 88.26 kB)，precache 31
 | T-01 | 暂停 → 刷新 → 恢复 → 结束，`elapsedSeconds` 正确 | ✅ sessions.test |
 | T-02 | 第二个 `startFocusSession` 被拒绝 | ✅ sessions.test |
 | T-03 | 导出 → 恢复 → 逐表 deep equal（含"恢复替换"） | ✅ studybox.test |
-| T-04 | 软删除科目级联知识点并解除任务关联 | 数据一致性 |
-| T-05 | 软删除父知识点递归处理子树 | 数据一致性 |
+| T-04 | 软删除科目级联知识点并解除任务关联 | ✅ repositories.test |
+| T-05 | 软删除父知识点递归处理子树、合并后清理悬空引用 | ✅ repositories.test / sync.test |
 | T-06 | `listDueReviews` 过滤 suspended/未来日期 | 复习队列 |
 | T-07 | `recordReview` 间隔上限（60/120 天） | 业务规则 |
 | T-08 | 统计只算 completed 会话，不含 running | 统计诚实 |
 | T-09 | Markdown 同名多义知识点不误连 | 导入正确性 |
-| T-10 | 移动端任务完成/删除/撤销组件行为 | UI 回归 |
+| T-10 | 移动端任务完成/删除/撤销组件行为 | ✅ TaskItem.test |
 
 ## 5. 手工验收清单
 
@@ -96,6 +123,8 @@ build       passed；入口 JS 274.13 kB (gzip 88.26 kB)，precache 31
 - [ ] 知识：新建科目/知识点、移动父节点、删除父节点；任务关联多个知识点。
 - [ ] 复习：记录错题 → 出现在待复习/错题本 → 困难/一般/容易推进日期。
 - [ ] 我的：导出 `.studybox` → 清空 → 导入 → 数据恢复；损坏包被拒且原数据不变。
+- [ ] 我的：导出合并包 → 修改本机一条 → 导入合并 → 冲突项保留本机/采用对方各试一次；再次导入无重复追加。
+- [ ] 我的：AI 选 Mock → 测试连接返回 Mock 文本；保存配置后刷新页面，Key 为空（sessionStorage 随标签页）。
 
 ### 5.2 手机（320/360/390/430，触控）
 
@@ -127,7 +156,9 @@ build       passed；入口 JS 274.13 kB (gzip 88.26 kB)，precache 31
 
 ### 5.4 边界
 
-- [ ] 跨午夜计时（改系统时间或 mock）统计归属符合文档说明。
+- [x] 跨午夜计时（改系统时间或 mock）：活动/已结束会话都按自然日区间切分（sessions.test + 统计逻辑）。
+- [x] 合并包冲突：默认跳过不覆盖；选择采用对方后本机更新；重复导入幂等（sync.test）。
+- [x] 合并后悬空引用：删除科目/父知识点会软删子树，并清空任务/错题引用（sync.test）。
 - [ ] 导入 100 MB 以上文件被拒；空文件被拒。
 - [ ] 导入旧 schema 包（schemaVersion < 当前）可恢复；更高版本被拒。
 - [ ] 删除知识点后，任务的 `knowledgeIds` 不出现悬空展示。

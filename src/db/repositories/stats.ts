@@ -1,4 +1,5 @@
 import { db } from '@/db/db'
+import { getSessionSecondsWithinRange } from '@/db/repositories/sessions'
 import { addDaysKey, timestampRangeOfDay, todayKey } from '@/utils/date'
 
 export interface SubjectTime {
@@ -15,33 +16,38 @@ export interface FocusSummary {
   bySubject: SubjectTime[]
 }
 
-/** 按结束时间统计最近 N 天（含今天）的专注时长，按时长降序。 */
+/** 最近 N 天（含今天）实际发生的专注时长：跨午夜按区间切分，不把整段算进一天。 */
 export async function getFocusSummary(days = 7, end = todayKey()): Promise<FocusSummary> {
   const start = addDaysKey(end, -(days - 1))
   const startAt = timestampRangeOfDay(start).start
   const endAt = timestampRangeOfDay(end).end
 
-  const [sessions, subjects] = await Promise.all([
-    db.studySessions
-      .where('status')
-      .equals('completed')
-      .filter(
-        (session) =>
-          session.deletedAt === null &&
-          session.endedAt !== null &&
-          session.endedAt >= startAt &&
-          session.endedAt <= endAt,
-      )
-      .toArray(),
+  const [allSessions, subjects] = await Promise.all([
+    db.studySessions.where('status').equals('completed').toArray(),
     db.subjects.filter((subject) => subject.deletedAt === null).toArray(),
   ])
+  const sessions = allSessions
+    .filter(
+      (session) =>
+        session.deletedAt === null &&
+        session.endedAt !== null &&
+        getSessionSecondsWithinRange(session, startAt, endAt, session.endedAt) > 0,
+    )
+    .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
 
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]))
   const buckets = new Map<string | null, SubjectTime>()
   let totalSeconds = 0
 
   for (const session of sessions) {
-    totalSeconds += session.elapsedSeconds
+    const seconds = getSessionSecondsWithinRange(
+      session,
+      startAt,
+      endAt,
+      session.endedAt ?? Date.now(),
+    )
+    if (seconds <= 0) continue
+    totalSeconds += seconds
     const key = session.subjectId ?? null
     const subject = key ? subjectById.get(key) : undefined
     const current = buckets.get(key) ?? {
@@ -50,7 +56,7 @@ export async function getFocusSummary(days = 7, end = todayKey()): Promise<Focus
       color: subject?.color ?? '#8a8578',
       seconds: 0,
     }
-    current.seconds += session.elapsedSeconds
+    current.seconds += seconds
     buckets.set(key, current)
   }
 

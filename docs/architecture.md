@@ -30,7 +30,7 @@ features/* ──调用──► services/*（跨仓储流程）
 | 页面 | `src/features/*/` | 组合查询、交互、局部状态；不写 Dexie 查询细节 |
 | 通用 UI | `src/components/ui/` | Toast、Modal、ConfirmDialog、状态徽章、空状态 |
 | Hooks | `src/hooks/` | 计时状态、当前时间、异步动作、在线状态 |
-| 服务 | `src/services/` | Markdown 解析/导入、`.studybox` 导出/校验/恢复 |
+| 服务 | `src/services/` | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI provider |
 | 领域纯函数 | `src/domain/` | 计时推导，不依赖 React/DOM |
 | 仓储 | `src/db/repositories/` | CRUD、事务、软删除、统计查询 |
 | Schema | `src/db/db.ts` | 表、索引、版本与迁移 |
@@ -101,12 +101,12 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - 决策：持久化 `startedAt/lastResumedAt/accumulatedSeconds`，显示时按 `now` 推导；tick 仅触发重绘。
 - 代价：需要处理时钟回拨、暂停、跨午夜；已封装在 `domain/timer.ts` 并测试。
 
-### ADR-005：MVP 备份是「整体替换」，不是同步
+### ADR-005：备份恢复与合并是两条路径
 
-- 背景：双设备合并需要 changeLog、tombstone、冲突 UI，复杂度高，容易静默覆盖。
-- 决策：`.studybox` 导入先完整校验，再单事务清空全部表并写入；保留本机 `deviceId`；导入前必须预览确认。
-- 代价：不能合并两台设备的修改；适合「手机导出 → PC 恢复」的单向迁移。
-- 后续：M6 在 `docs/sync-design.md` 设计增量合并，不直接改现有恢复逻辑。
+- 背景：完整恢复必须整体替换，双设备合并需要冲突处理；二者混在一起最容易静默覆盖。
+- 决策：`.studybox` v1 恢复先校验，再单事务清空全部表并写入，保留本机 `deviceId`；`.studybox` v2 是独立「合并包」，只走 `buildMergePreview → applyMerge`，不调用 `restoreStudyBox`。
+- 代价：用户需要理解「恢复/合并」两个入口；合并包当前仍是整包快照。
+- 后续：按 `docs/sync-design.md` 做 changeLog 增量，保留整包路径作为降级。
 
 ### ADR-006：Markdown 解析确定性，不依赖 AI
 
@@ -126,10 +126,17 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - 决策：`devOptions.enabled=false`；`npm run build && npm run preview` 验证离线/安装。
 - 注意：`vite preview` 是 localhost，属于安全上下文，可用 SHA-256 与持久化存储 API。
 
-### ADR-009：MVP 不接真实 AI
+### ADR-009：AI 只做可拒绝的建议层
 
-- 背景：AI 会引入密钥、CORS、数据外发、结果可靠性问题，不能阻塞核心闭环。
-- 决策：当前不实现 provider；未来按 `docs/requirements.md` 的 AI 约束接入 adapter，BYOK、最小上下文、Zod 校验、人工确认。
+- **背景**：AI 会引入密钥、CORS、数据外发、结果可靠性问题，不能阻塞核心闭环。
+- **决策**：`services/ai/provider.ts` 定义 provider 接口；默认 Mock 不联网；OpenAI 兼容 BYOK 只存 sessionStorage。AI 输出只作为建议展示，不自动写任务/复习/掌握度，必须人工确认。
+- **代价**：真实 provider 依赖对方 CORS；不同模型输出需 Zod 校验；当前没有生成入口，只完成接口边界。
+
+### ADR-010：合并包按实体对比，不按时间戳猜
+
+- **决策**：本地与远端快照逐实体比较；一方 tombstone 则删除优先；两边都活但内容不同 -> 冲突，默认跳过并由用户选择；追加型实体按 ID 去重；单事务写入，失败回滚。
+- **收益**：不会静默最后写入覆盖；重复导入幂等；可直接解释每个变更。
+- **代价**：整包快照比较，数据量大时开销高；尚未使用 changeLog 增量。
 
 ## 5. 路由
 
@@ -139,7 +146,7 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 | `/plan` | PlannerPage | 日视图、任务、Markdown 导入、待重新安排 |
 | `/knowledge` | KnowledgePage | 科目/知识树、详情、任务关联 |
 | `/review` | ReviewPage | 待复习、错题本、记录错题 |
-| `/settings` | SettingsPage | 偏好、备份/恢复、存储、危险操作 |
+| `/settings` | SettingsPage | 偏好、AI、备份/恢复、合并、存储、危险操作 |
 | `*` | NotFoundPage | 404 回首页 |
 
 ## 6. 状态管理
@@ -167,8 +174,10 @@ npm run preview   # 本地预览生产包
 
 ## 9. 已知架构债
 
-- 单 chunk 589 kB，未做路由级 lazy；移动首屏可继续优化。
+- 入口已路由级 lazy（约 274 kB / gzip 88 kB）；设置页 chunk 仍较大，可按「备份/合并/AI」继续拆。
 - `TodayPage` 同时承担较多查询与展示逻辑，后续可拆 `useTodayData`。
 - `demo.ts` 的种子数据是手写映射，新增字段时容易漏；后续可改为 fixtures JSON。
+- 合并包是整包快照对比，不是 changeLog 增量；数据量大时需按 `docs/sync-design.md` 演进。
+- 备份恢复仍是字段级 shallow 校验；脏字段可能到写入阶段才失败（有事务回滚，但提示不够精确）。
 - 统计仅近 7 天与全量知识点计数，未做时间序列/缓存。
 - 备份恢复未做「表内记录 schema 级」校验，仅校验顶层形状与 checksum；恶意但 checksum 正确的包仍可能写入异常字段（Dexie 会按索引写入）。

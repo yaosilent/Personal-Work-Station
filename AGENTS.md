@@ -14,7 +14,7 @@
 | 架构/分层/ADR | `docs/architecture.md` |
 | 踩坑/兼容 | `docs/pitfalls.md` |
 | 测试 | `docs/testing.md` |
-| 同步（未实现） | `docs/sync-design.md` |
+| 同步/合并 | `docs/sync-design.md` + `src/services/sync.ts` |
 
 ## 2. 常用命令
 
@@ -39,11 +39,12 @@ npm run log -- "一句话说明本次迭代"
 3. **schema 只追加版本**：禁止改已发布 `db.version(n)`；不得在升级中清库；同步 `docs/data-model.md`。
 4. **计时只信时间戳**：禁止用 `setInterval` 累加作为事实；必须处理暂停/刷新/跨午夜；同设备单会话。
 5. **统计不造假**：完成率、专注时长、掌握度分开；证据不足显示「暂无足够数据」。
-6. **导入/删除不静默覆盖**：Markdown 导入必须预览确认；恢复必须危险确认；删除提供撤销或可恢复。
+6. **导入/合并/删除不静默覆盖**：Markdown 导入必须预览确认；恢复必须危险确认；合并冲突默认跳过并逐项选择；删除提供撤销或可恢复。
 7. **不引入后端**：无 Node 服务、云数据库、账号、自动云同步；跨设备只走文件包。
-8. **不用 `localStorage` 存业务数据**。
+8. **不用 `localStorage` 存业务数据**；AI Key 只放 `sessionStorage`，不进 IndexedDB/备份/日志。
 9. **不把密钥/笔记/题目写进日志或仓库**。
 10. **移动优先**：390px 无横向溢出；触控目标约 44px；重要操作不依赖 hover。
+11. **AI 不自动写数据**：只给建议，必须人工确认；不得直接改掌握度/计划。
 
 ## 4. 改动流程
 
@@ -71,9 +72,10 @@ npm run log -- "一句话说明本次迭代"
 
 ## 6. 当前状态（2026-11-26）
 
-- MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox`。
-- 验证：typecheck ✅、lint 0 error/25 warning、test 18 passed、build ✅。
-- 未做：真机验证、路由级 lazy、组件测试、M6 同步、M7 AI、git 初始化。
+- MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox` → 合并包。
+- 验证：typecheck ✅、lint 0 error/26 warning、test 38 passed（8 files）、build ✅。
+- 已做：真机清单、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git 首次提交。
+- 未做：真机实测、changeLog 增量同步、AI 生成能力接入主流程。
 - 已知限制见 `docs/pitfalls.md`；不要把它们悄悄「修」成假象。
 
 ## 7. 禁止的「聪明」做法

@@ -94,10 +94,11 @@
 | pausedAt | number \| null | 最近暂停时间 |
 | endedAt | number \| null | 结束时间 |
 | elapsedSeconds | number | 结束时的实际秒数 |
+| segments | `{start,end}[]`（可选） | 每次运行区间，用于跨午夜按自然日切分；旧记录可缺省 |
 | note | string | 备注 |
 
 索引：`id, taskId, status, startedAt, endedAt, updatedAt, deletedAt`。
-不变量：同一时刻最多一个 `running`/`paused` 会话；`elapsedSeconds` 只能由时间戳推导后写入。
+不变量：同一时刻最多一个 `running`/`paused` 会话；`elapsedSeconds` 只能由时间戳推导后写入；`segments` 只追加已结束的运行区间，暂停/结束时关闭当前区间。
 
 ### 2.6 Question 题目/错题
 
@@ -154,9 +155,9 @@
 | --- | --- | --- |
 | Material | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入 |
 | InboxItem | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入 |
-| SettingRecord | `key,value,updatedAt` | 已用：默认专注时长、上次备份时间 |
-| MetaRecord | `key,value,updatedAt` | 已用：`deviceId` |
-| ChangeLogEntry | `entity,entityId,action,changedAt,deviceId,schemaVersion` | 预留，当前未写入；M6 同步用 |
+| SettingRecord | `key,value,updatedAt` | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key） |
+| MetaRecord | `key,value,updatedAt` | 已用：`deviceId`、`sync.lastMergedAt/Device/Checksum` |
+| ChangeLogEntry | `entity,entityId,action,changedAt,deviceId,schemaVersion` | 预留，当前未写入；changeLog 增量同步用 |
 
 ## 3. 关系
 
@@ -209,9 +210,11 @@ data.json      { 表名: 行数组 }
 README.txt     人读说明
 ```
 
+`formatVersion=1` 是完整备份，只允许整体恢复；`formatVersion=2` 是合并包，manifest 的 `format` 仍为 `study-desk-studybox`，UI 通过版本与「导入合并」入口区分。
+
 校验顺序：ZIP 可解 → JSON 可解析 → format/formatVersion → schemaVersion ≤ 当前 → 全部已知表存在且为数组 → 记录数与 manifest 一致 → checksum（按 manifest 声明的算法）。任一失败不写库。
 
-恢复：单事务 `clear()` 所有表 → `bulkPut()` → 恢复本机 `deviceId`。失败整体回滚。**不是合并**。
+恢复：单事务 `clear()` 所有表 → `bulkPut()` → 恢复本机 `deviceId`。失败整体回滚。**不是合并**。合并走 `buildMergePreview` / `applyMerge`，仅支持 `formatVersion=2`。
 
 ## 7. 数据安全要点
 

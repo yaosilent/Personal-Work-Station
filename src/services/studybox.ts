@@ -20,7 +20,8 @@ import { AppError } from '@/utils/errors'
 
 export interface StudyBoxManifest {
   format: 'study-desk-studybox'
-  formatVersion: 1
+  /** 1 = 完整替换备份；2 = 可合并的双设备包 */
+  formatVersion: 1 | 2
   appVersion: string
   schemaVersion: number
   exportedAt: string
@@ -37,12 +38,27 @@ export interface StudyBoxBundle {
 const FORMAT = 'study-desk-studybox'
 
 export async function exportStudyBox(): Promise<StudyBoxManifest> {
+  return exportBundle(1, 'study-desk')
+}
+
+/**
+ * v2：同一份快照，但语义是“导入后合并”，不是整体替换。
+ * 两台设备各导出一次，在对方设备上走“导入合并”即可。
+ */
+export async function exportMergePackage(): Promise<StudyBoxManifest> {
+  return exportBundle(2, 'study-desk-merge')
+}
+
+async function exportBundle(
+  formatVersion: 1 | 2,
+  filePrefix: string,
+): Promise<StudyBoxManifest> {
   const snapshot = await buildDatabaseSnapshot()
   const dataJson = JSON.stringify(snapshot.data)
   const checksum = await checksumText(dataJson)
   const manifest: StudyBoxManifest = {
     format: FORMAT,
-    formatVersion: 1,
+    formatVersion,
     appVersion: APP_VERSION,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
@@ -57,13 +73,15 @@ export async function exportStudyBox(): Promise<StudyBoxManifest> {
       'data.json': strToU8(dataJson),
       'README.txt': strToU8(
         [
-          'Study Desk 备份包（.studybox）',
+          formatVersion === 2 ? 'Study Desk 合并包（.studybox）' : 'Study Desk 备份包（.studybox）',
           '',
           `导出时间：${manifest.exportedAt}`,
           `应用版本：${manifest.appVersion} / schema ${manifest.schemaVersion}`,
           `数据校验：${checksum.algorithm} ${checksum.value}`,
           '',
-          '这个文件包含你全部本地学习数据，可直接在另一台设备导入恢复。',
+          formatVersion === 2
+            ? '这个文件用于在另一台设备上做合并导入；冲突会先预览，不会静默覆盖。'
+            : '这个文件包含你全部本地学习数据，可直接在另一台设备导入恢复。',
           '请妥善保管；任何拿到文件的人都能读取其中的笔记与记录。',
         ].join('\n'),
       ),
@@ -74,7 +92,7 @@ export async function exportStudyBox(): Promise<StudyBoxManifest> {
   const stamp = `${toDateKey()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}`
   downloadBlob(
     new Blob([zipped as unknown as BlobPart], { type: 'application/zip' }),
-    `study-desk-${stamp}.studybox`,
+    `${filePrefix}-${stamp}.studybox`,
   )
   await markBackupExported(Date.now())
   return manifest
@@ -107,7 +125,9 @@ export async function readStudyBoxFile(file: File): Promise<StudyBoxBundle> {
   }
 
   if (manifest.format !== FORMAT) throw new AppError('这不是 Study Desk 的备份包')
-  if (manifest.formatVersion !== 1) throw new AppError(`不支持的备份格式版本：${manifest.formatVersion}`)
+  if (manifest.formatVersion !== 1 && manifest.formatVersion !== 2) {
+    throw new AppError(`不支持的备份格式版本：${manifest.formatVersion}`)
+  }
   if (!Number.isInteger(manifest.schemaVersion) || manifest.schemaVersion > SCHEMA_VERSION) {
     throw new AppError('备份包来自更新版本的应用，请先升级后再恢复')
   }
@@ -145,6 +165,9 @@ export async function readStudyBoxFile(file: File): Promise<StudyBoxBundle> {
 
 /** 用一个事务替换全部本地数据；失败会整体回滚。 */
 export async function restoreStudyBox(bundle: StudyBoxBundle): Promise<void> {
+  if (bundle.manifest.formatVersion === 2) {
+    throw new AppError('这是合并包，请使用“导入合并”，不要用整体恢复')
+  }
   const deviceId = await getDeviceId()
 
   await db.transaction('rw', db.tables, async () => {

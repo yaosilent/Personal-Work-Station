@@ -203,11 +203,7 @@ export function TodayPage() {
                 </h2>
                 <p className="card-sub">未完成的任务不会自动顺延，需要你决定下一步</p>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost push"
-                onClick={openNewTask}
-              >
+              <button type="button" className="btn btn-sm btn-ghost push" onClick={openNewTask}>
                 <Plus aria-hidden="true" />
                 新建
               </button>
@@ -221,11 +217,7 @@ export function TodayPage() {
                 title="今天还是空白"
                 text="安排一件具体、能在 25 分钟内开始的事，比写一长串计划更有用。"
                 action={
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={openNewTask}
-                  >
+                  <button type="button" className="btn btn-primary btn-sm" onClick={openNewTask}>
                     <Plus aria-hidden="true" />
                     添加第一个任务
                   </button>
@@ -275,7 +267,7 @@ export function TodayPage() {
                 <h2 id="recent-title" className="card-title">
                   最近专注
                 </h2>
-                <p className="card-sub">结束时间落在今天的会话</p>
+                <p className="card-sub">与今天有交集的已结束会话；跨午夜按实际区间计入统计</p>
               </div>
             </div>
             {sessions.length === 0 ? (

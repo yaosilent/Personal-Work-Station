@@ -4,6 +4,7 @@ import {
   DatabaseBackup,
   Download,
   FileUp,
+  GitMerge,
   HardDrive,
   Info,
   RotateCcw,
@@ -11,6 +12,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/Modal'
+import { AiSettingsCard } from '@/features/settings/AiSettingsCard'
+import { SyncMergeDialog } from '@/features/settings/SyncMergeDialog'
 import { useToast } from '@/components/ui/Toast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { APP_NAME, APP_VERSION, FOCUS_PRESETS, MAX_FOCUS_MINUTES } from '@/config'
@@ -23,6 +26,7 @@ import {
   setDefaultFocusMinutes,
 } from '@/db/repositories/settings'
 import {
+  exportMergePackage,
   exportStudyBox,
   readStudyBoxFile,
   restoreStudyBox,
@@ -61,6 +65,7 @@ export function SettingsPage() {
   const [confirmClear, setConfirmClear] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [pendingRestore, setPendingRestore] = useState<StudyBoxBundle | null>(null)
+  const [mergeOpen, setMergeOpen] = useState(false)
 
   useEffect(() => {
     if (defaultMinutes !== undefined) setMinutes(String(defaultMinutes))
@@ -130,6 +135,17 @@ export function SettingsPage() {
         const manifest = await exportStudyBox()
         const total = Object.values(manifest.recordCounts).reduce((sum, count) => sum + count, 0)
         toast(`已导出 .studybox（${total} 条记录）`)
+      } catch {
+        toast('导出失败，请检查浏览器下载权限', { tone: 'error' })
+      }
+    })
+
+  const handleExportMerge = () =>
+    runExport(async () => {
+      try {
+        const manifest = await exportMergePackage()
+        const total = Object.values(manifest.recordCounts).reduce((sum, count) => sum + count, 0)
+        toast(`已导出合并包（${total} 条记录）`)
       } catch {
         toast('导出失败，请检查浏览器下载权限', { tone: 'error' })
       }
@@ -254,6 +270,8 @@ export function SettingsPage() {
           </div>
         </section>
 
+        <AiSettingsCard />
+
         <section className="card card-pad" aria-labelledby="data-heading">
           <div className="card-head">
             <div>
@@ -267,15 +285,11 @@ export function SettingsPage() {
 
           <div className="metric-row">
             <span>科目 / 知识点</span>
-            <strong>
-              {counts ? `${counts.subjects} / ${counts.nodes}` : '…'}
-            </strong>
+            <strong>{counts ? `${counts.subjects} / ${counts.nodes}` : '…'}</strong>
           </div>
           <div className="metric-row">
             <span>任务 / 专注记录</span>
-            <strong>
-              {counts ? `${counts.tasks} / ${counts.sessions}` : '…'}
-            </strong>
+            <strong>{counts ? `${counts.tasks} / ${counts.sessions}` : '…'}</strong>
           </div>
           <div className="metric-row">
             <span>上次导出</span>
@@ -309,6 +323,24 @@ export function SettingsPage() {
             </button>
             <button
               type="button"
+              className="btn btn-ghost"
+              onClick={handleExportMerge}
+              disabled={exporting || restoring}
+            >
+              <GitMerge aria-hidden="true" />
+              导出合并包
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setMergeOpen(true)}
+              disabled={exporting || restoring}
+            >
+              <GitMerge aria-hidden="true" />
+              导入合并
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost btn-sm"
               onClick={handleExport}
               disabled={exporting || restoring}
@@ -328,7 +360,8 @@ export function SettingsPage() {
           </div>
 
           <p className="field-hint" style={{ marginTop: 10 }}>
-            导入会完整替换这台设备上的数据（不是合并）。损坏或校验失败的文件不会写入任何内容。
+            “导出 .studybox / 导入恢复”是整体替换；“导出合并包 /
+            导入合并”会把两台设备的修改合并，冲突先预览。损坏或校验失败的文件不会写入任何内容。
           </p>
         </section>
 
@@ -440,7 +473,8 @@ export function SettingsPage() {
             <strong>v{SCHEMA_VERSION}</strong>
           </div>
           <p className="field-hint" style={{ marginTop: 10 }}>
-            当前已接入任务、专注记录、知识树与 .studybox 备份；错题复习、同步与 AI 仍在后续里程碑。
+            当前已接入任务、专注记录、知识树、错题复习、合并包与 AI 接口边界；AI
+            不会自动改计划或掌握度。
           </p>
         </section>
       </div>
@@ -484,6 +518,8 @@ export function SettingsPage() {
         onCancel={() => setConfirmReset(false)}
         onConfirm={handleResetDemo}
       />
+
+      <SyncMergeDialog open={mergeOpen} onClose={() => setMergeOpen(false)} />
     </>
   )
 }

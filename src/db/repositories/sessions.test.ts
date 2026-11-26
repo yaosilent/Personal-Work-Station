@@ -70,7 +70,7 @@ describe('focus session repository', () => {
     expect(await sumFocusSecondsForDay('2026-11-26')).toBe(0)
   })
 
-  it('attributes a cross-midnight session to the day it ends', async () => {
+  it('splits a completed cross-midnight session across both days', async () => {
     now = at(11, 26, 23, 50)
     const started = await startFocusSession({ targetMinutes: 20 })
 
@@ -78,9 +78,24 @@ describe('focus session repository', () => {
     const finished = await finishFocusSession(started.id)
     expect(finished.elapsedSeconds).toBe(30 * 60)
 
-    expect(await listCompletedSessionsForDay('2026-11-26')).toHaveLength(0)
+    expect(await listCompletedSessionsForDay('2026-11-26')).toHaveLength(1)
+    expect(await sumFocusSecondsForDay('2026-11-26')).toBe(10 * 60)
     const nextDay = await listCompletedSessionsForDay('2026-11-27')
     expect(nextDay).toHaveLength(1)
-    expect(await sumFocusSecondsForDay('2026-11-27')).toBe(30 * 60)
+    expect(await sumFocusSecondsForDay('2026-11-27')).toBe(20 * 60)
+  })
+
+  it('splits a still-running cross-midnight session by each day', async () => {
+    now = at(11, 26, 23, 50)
+    await startFocusSession({ targetMinutes: 60 })
+
+    now = at(11, 27, 0, 20)
+    expect(await sumFocusSecondsIncludingActive('2026-11-26')).toBe(10 * 60)
+    expect(await sumFocusSecondsIncludingActive('2026-11-27')).toBe(20 * 60)
+
+    // 暂停后不再增长，但已产生的今日区间仍然保留
+    await pauseFocusSession((await findActiveSession())!.id)
+    now = at(11, 27, 0, 40)
+    expect(await sumFocusSecondsIncludingActive('2026-11-27')).toBe(20 * 60)
   })
 })

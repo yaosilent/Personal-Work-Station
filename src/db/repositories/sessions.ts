@@ -4,7 +4,7 @@ import { focusStartSchema } from '@/db/validation'
 import { getElapsedSeconds } from '@/domain/timer'
 import { AppError } from '@/utils/errors'
 import { timestampRangeOfDay } from '@/utils/date'
-import type { ISODate, StudySession } from '@/types/domain'
+import type { FocusSegment, ISODate, StudySession } from '@/types/domain'
 
 const ACTIVE_STATUSES = ['running', 'paused'] as const
 const isActiveSession = (session: StudySession) =>
@@ -13,7 +13,10 @@ const isActiveSession = (session: StudySession) =>
 export async function findActiveSession(): Promise<StudySession | null> {
   const sessions = await db.studySessions.where('status').anyOf(ACTIVE_STATUSES).toArray()
   return (
-    sessions.filter(isActiveSession).sort((a, b) => b.startedAt - a.startedAt).at(0) ?? null
+    sessions
+      .filter(isActiveSession)
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .at(0) ?? null
   )
 }
 
@@ -52,6 +55,7 @@ export async function startFocusSession(input: StartFocusInput): Promise<StudySe
       pausedAt: null,
       endedAt: null,
       elapsedSeconds: 0,
+      segments: [],
       note: '',
       createdAt: now,
       updatedAt: now,
@@ -70,6 +74,7 @@ export async function pauseFocusSession(id: string): Promise<StudySession> {
     ...session,
     status: 'paused',
     accumulatedSeconds: getElapsedSeconds(session, now),
+    segments: closeRunningSegment(session, now),
     lastResumedAt: null,
     pausedAt: now,
     updatedAt: now,
@@ -104,6 +109,7 @@ export async function finishFocusSession(
     ...session,
     status: outcome,
     accumulatedSeconds: elapsed,
+    segments: closeRunningSegment(session, now),
     lastResumedAt: null,
     pausedAt: null,
     endedAt: now,
@@ -114,7 +120,10 @@ export async function finishFocusSession(
   return next
 }
 
-/** 今日已完成会话，按结束时间归账（跨午夜按结束日计入，见 docs/pitfalls.md）。 */
+/**
+ * 与某天有交集的已完成会话。
+ * 用 segments 判断交集，跨午夜会话会同时出现在两天；旧记录退回时间戳近似。
+ */
 export async function listCompletedSessionsForDay(key: ISODate): Promise<StudySession[]> {
   const { start, end } = timestampRangeOfDay(key)
   const sessions = await db.studySessions.where('status').equals('completed').toArray()
@@ -123,15 +132,20 @@ export async function listCompletedSessionsForDay(key: ISODate): Promise<StudySe
       (session) =>
         session.deletedAt === null &&
         session.endedAt !== null &&
-        session.endedAt >= start &&
-        session.endedAt <= end,
+        getSessionSecondsWithinRange(session, start, end, session.endedAt) > 0,
     )
     .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
 }
 
+/** 某天实际发生的专注秒数：按 segments 与自然日交集切分，跨午夜不会整段计入一天。 */
 export async function sumFocusSecondsForDay(key: ISODate): Promise<number> {
+  const { start, end } = timestampRangeOfDay(key)
   const sessions = await listCompletedSessionsForDay(key)
-  return sessions.reduce((total, session) => total + session.elapsedSeconds, 0)
+  return sessions.reduce(
+    (total, session) =>
+      total + getSessionSecondsWithinRange(session, start, end, session.endedAt ?? Date.now()),
+    0,
+  )
 }
 
 /** 今日（含进行中）已专注秒数，用于首页实时展示。 */
@@ -139,7 +153,51 @@ export async function sumFocusSecondsIncludingActive(today: ISODate): Promise<nu
   const completed = await sumFocusSecondsForDay(today)
   const active = await findActiveSession()
   if (!active) return completed
-  return completed + getElapsedSeconds(active)
+  const { start, end } = timestampRangeOfDay(today)
+  return completed + getSessionSecondsWithinRange(active, start, end)
+}
+
+/**
+ * 会话落在 [rangeStart, rangeEnd] 内的秒数。
+ * 优先使用 segments，能精确处理跨午夜与中途暂停；旧记录退回时间戳近似。
+ */
+export function getSessionSecondsWithinRange(
+  session: StudySession,
+  rangeStart: number,
+  rangeEnd: number,
+  now: number = Date.now(),
+): number {
+  const segments = getSessionSegments(session, now)
+  let milliseconds = 0
+  for (const segment of segments) {
+    const start = Math.max(segment.start, rangeStart)
+    // timestampRangeOfDay 的 end 是 23:59:59.999（含），补 1ms 避免整天少 1 秒。
+    const end = Math.min(segment.end, rangeEnd + 1)
+    if (end > start) milliseconds += end - start
+  }
+  return Math.floor(milliseconds / 1000)
+}
+
+function getSessionSegments(session: StudySession, now: number): FocusSegment[] {
+  const stored = session.segments ?? []
+  if (session.status === 'running') {
+    return [...stored, { start: session.lastResumedAt ?? session.startedAt, end: now }]
+  }
+  if (stored.length > 0) return stored
+  // 兼容 segments 上线前的旧记录：只能给出一段近似区间。
+  return [{ start: session.startedAt, end: session.endedAt ?? session.pausedAt ?? now }]
+}
+
+function closeRunningSegment(session: StudySession, now: number): FocusSegment[] {
+  const segments = [...(session.segments ?? [])]
+  if (
+    session.status === 'running' &&
+    session.lastResumedAt !== null &&
+    now > session.lastResumedAt
+  ) {
+    segments.push({ start: session.lastResumedAt, end: now })
+  }
+  return segments
 }
 
 async function requireSession(id: string): Promise<StudySession> {

@@ -5,6 +5,9 @@ import type { SettingRecord } from '@/types/domain'
 export const SETTING_KEYS = {
   defaultFocusMinutes: 'preferences.defaultFocusMinutes',
   lastBackupAt: 'backup.lastExportedAt',
+  aiProvider: 'ai.provider',
+  aiBaseUrl: 'ai.baseUrl',
+  aiModel: 'ai.model',
 } as const
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

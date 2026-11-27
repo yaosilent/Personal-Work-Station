@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { clearAllTables, db } from '@/db/db'
 import {
   createQuestion,
+  listDueReviewQueue,
   listDueReviews,
   recordReview,
   softDeleteQuestion,
@@ -41,14 +42,14 @@ describe('T-06 复习间隔', () => {
     expect(intervals).toEqual([2, 4, 8, 16, 32, 60, 60])
   })
 
-  it('“容易”按 3 倍递增，并在 120 天封顶', async () => {
+  it('“容易”按 3 倍递增，并在 60 天封顶', async () => {
     const { item } = await newQuestion()
     const intervals: number[] = []
     for (let index = 0; index < 6; index += 1) {
       const next = await recordReview(item.id, 'easy')
       intervals.push(next.intervalDays)
     }
-    expect(intervals).toEqual([4, 12, 36, 108, 120, 120])
+    expect(intervals).toEqual([4, 12, 36, 60, 60, 60])
   })
 
   it('“困难”总是回到 1 天后', async () => {
@@ -71,5 +72,15 @@ describe('T-06 复习间隔', () => {
     expect(targetIds).toContain(due.question.id)
     expect(targetIds).not.toContain(future.question.id)
     expect(targetIds).not.toContain(removed.question.id)
+  })
+
+  it('每日到期队列最多 20 条，total 保留真实到期数', async () => {
+    for (let index = 0; index < 21; index += 1) {
+      await newQuestion(todayKey())
+    }
+    const queue = await listDueReviewQueue(todayKey())
+    expect(queue.items).toHaveLength(20)
+    expect(queue.total).toBe(21)
+    expect(queue.limit).toBe(20)
   })
 })

@@ -6,6 +6,11 @@ import { addDaysKey, todayKey } from '@/utils/date'
 import { AppError } from '@/utils/errors'
 import type { Attempt, ErrorType, ID, Question, ReviewItem, ReviewLog } from '@/types/domain'
 
+/** 复习间隔上限：避免“容易”无限翻倍，最长 60 天后再复习。 */
+export const REVIEW_INTERVAL_MAX_DAYS = 60
+/** 每日最多排入 20 条到期复习，超出部分提示明天继续。 */
+export const DAILY_REVIEW_LIMIT = 20
+
 export const ERROR_TYPE_META: Record<ErrorType, { label: string; hint: string }> = {
   concept: { label: '概念不清', hint: '定义或边界没弄清楚' },
   principle: { label: '原理不熟', hint: '知道结论，说不清为什么' },
@@ -217,6 +222,21 @@ export async function listDueReviews(date = todayKey()): Promise<DueReview[]> {
   return result
 }
 
+export interface DueReviewQueue {
+  items: DueReview[]
+  total: number
+  limit: number
+}
+
+/** 每日到期队列：按 dueDate 排序后截断，total 保留真实到期数用于提示。 */
+export async function listDueReviewQueue(
+  date = todayKey(),
+  limit = DAILY_REVIEW_LIMIT,
+): Promise<DueReviewQueue> {
+  const all = await listDueReviews(date)
+  return { items: all.slice(0, limit), total: all.length, limit }
+}
+
 export async function recordReview(
   reviewItemId: string,
   result: ReviewLog['result'],
@@ -230,8 +250,8 @@ export async function recordReview(
       result === 'hard'
         ? 1
         : result === 'ok'
-          ? Math.min(60, Math.max(2, item.intervalDays * 2))
-          : Math.min(120, Math.max(4, item.intervalDays * 3))
+          ? Math.min(REVIEW_INTERVAL_MAX_DAYS, Math.max(2, item.intervalDays * 2))
+          : Math.min(REVIEW_INTERVAL_MAX_DAYS, Math.max(4, item.intervalDays * 3))
     const next: ReviewItem = {
       ...item,
       dueDate: addDaysKey(todayKey(), nextInterval),

@@ -17,9 +17,10 @@ import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import {
+  DAILY_REVIEW_LIMIT,
   ERROR_TYPE_META,
   getQuestionStats,
-  listDueReviews,
+  listDueReviewQueue,
   listQuestions,
   recordReview,
   softDeleteQuestion,
@@ -47,8 +48,9 @@ export function ReviewPage() {
   const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
   const nodes = nodesQuery ?? []
   const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const dueQuery = useLiveQuery(() => listDueReviews(today), [today])
-  const due = dueQuery ?? []
+  const dueQuery = useLiveQuery(() => listDueReviewQueue(today), [today])
+  const due = dueQuery?.items ?? []
+  const dueTotal = dueQuery?.total ?? 0
   const questionsQuery = useLiveQuery(() => listQuestions(), [])
   const questions = questionsQuery ?? []
   const stats = useLiveQuery(() => getQuestionStats(), [])
@@ -100,7 +102,11 @@ export function ReviewPage() {
         <div className="stat card card-pad">
           <span className="stat-label">今日待复习</span>
           <strong className="stat-value">{stats ? stats.dueToday : '…'}</strong>
-          <span className="stat-hint">错题与知识点</span>
+          <span className="stat-hint">
+            {stats
+              ? `每日先完成 ${dueTotal > DAILY_REVIEW_LIMIT ? DAILY_REVIEW_LIMIT : dueTotal} 条`
+              : '错题与知识点'}
+          </span>
         </div>
         <div className="stat card card-pad">
           <span className="stat-label">错题本</span>
@@ -127,10 +133,21 @@ export function ReviewPage() {
               <h2 id="due-heading" className="card-title">
                 待复习
               </h2>
-              <p className="card-sub">v1 使用简单间隔：困难 1 天、一般翻倍、容易三倍。</p>
+              <p className="card-sub">
+                v1 使用简单间隔：困难 1 天、一般翻倍、容易三倍，间隔最多 60 天；每日最多 20 条。
+              </p>
             </div>
             <Clock aria-hidden="true" className="push muted" size={18} />
           </div>
+
+          {dueQuery !== undefined && dueTotal > due.length && (
+            <div className="banner" role="status" style={{ marginBottom: 12 }}>
+              <Clock aria-hidden="true" size={16} />
+              <span>
+                今天共 {dueTotal} 条到期，先完成这 {due.length} 条，剩下的明天继续。
+              </span>
+            </div>
+          )}
 
           {dueQuery === undefined ? (
             <p className="muted">正在读取本地数据…</p>

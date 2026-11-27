@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { KeyRound, Sparkles } from 'lucide-react'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { getSetting, SETTING_KEYS, setSetting } from '@/db/repositories/settings'
 import { clearAiKey, readAiKey, saveAiKey } from '@/services/ai/key-store'
 import {
@@ -19,7 +19,7 @@ export function AiSettingsCard() {
   const [provider, setProvider] = useState<AiProviderId>('mock')
   const [baseUrl, setBaseUrl] = useState('https://api.openai.com/v1')
   const [model, setModel] = useState('gpt-4o-mini')
-  const [apiKey, setApiKey] = useState('')
+  const [apiKey, setApiKey] = useState(() => readAiKey())
   const [suggestion, setSuggestion] = useState<AiSuggestion | null>(null)
 
   useEffect(() => {
@@ -32,7 +32,6 @@ export function AiSettingsCard() {
       setBaseUrl(savedBaseUrl)
       setModel(savedModel)
     })
-    setApiKey(readAiKey())
   }, [])
 
   const config = (): AiProviderConfig => ({

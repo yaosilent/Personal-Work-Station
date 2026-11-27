@@ -126,6 +126,13 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - 决策：`devOptions.enabled=false`；`npm run build && npm run preview` 验证离线/安装。
 - 注意：`vite preview` 是 localhost，属于安全上下文，可用原生 `crypto.subtle` 与持久化存储 API；非安全上下文下 SHA-256 由 `utils/sha256.ts` 纯 JS 兜底。
 
+### ADR-011：新版本由用户确认后再刷新
+
+- **背景**：`autoUpdate` 会在新 SW 就绪时自动接管并刷新，可能打断计时，也让旧页面有混用新旧 chunk 的风险。
+- **决策**：`registerType: 'prompt'` + `workbox.skipWaiting=false` + `clientsClaim=true`。`services/pwa-update.ts` 用 `registerSW` 的 `onNeedRefresh/onOfflineReady` 维护一份可订阅状态；`PwaUpdatePrompt` 弹全局 Toast，设置页显示同一状态；用户点击后调用 `updateSW(true)` 发送 skipWaiting，SW 接管后刷新。
+- **代价**：必须由用户点一次；状态是进程内单例，页面刷新后重新从 SW 获取。
+- **验证**：两次 build + preview；旧页在未刷新时继续使用旧 chunk，刷新后切换。
+
 ### ADR-009：AI 只做可拒绝的建议层
 
 - **背景**：AI 会引入密钥、CORS、数据外发、结果可靠性问题，不能阻塞核心闭环。
@@ -153,13 +160,14 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 
 - 服务端状态（实际是 IndexedDB）：`useLiveQuery`，无额外缓存层。
 - 页面局部状态：`useState`；跨组件少量用 props。
-- 全局只读上下文：`ToastProvider`。
+- 全局只读上下文：`ToastProvider`（`useToast` 在 `hooks/useToast.ts`）。
+- 跨页运行时状态：PWA 更新事件用 `services/pwa-update.ts` 的订阅通道（`useSyncExternalStore`），不放进 IndexedDB。
 - 不引入 Redux/Zustand；如果未来需要跨页临时状态，优先放 URL 或 IndexedDB。
 
 ## 7. 错误处理
 
 - 数据层抛 `AppError`（中文、可展示）；未知错误统一转「操作失败，请重试」。
-- 页面级渲染错误由 `AppErrorBoundary` 兜底，明确告知「本地数据未丢失」。
+- 全局渲染错误由 `AppErrorBoundary` 兜底，提供「重试 / 回到今日」；路由级另有 `PageErrorBoundary`，捕获 `useLiveQuery` 在渲染期抛出的查询错误，重试即重新挂载并重新查询。
 - 异步动作：`useAsyncAction` 管 busy；按钮禁用防重复提交。
 - 导入/恢复：先校验后写入；失败不改变现有数据。
 
@@ -174,7 +182,7 @@ npm run preview   # 本地预览生产包
 
 ## 9. 已知架构债
 
-- 入口已路由级 lazy（约 275 kB / gzip 89 kB）；设置页 chunk 仍较大，可按「备份/合并/AI」继续拆。
+- 入口已路由级 lazy（278.67 kB / gzip 89.68 kB）；设置页 chunk 仍较大，可按「备份/合并/AI」继续拆。
 - `TodayPage` 同时承担较多查询与展示逻辑，后续可拆 `useTodayData`。
 - `demo.ts` 的种子数据是手写映射，新增字段时容易漏；后续可改为 fixtures JSON。
 - 合并包是整包快照对比，不是 changeLog 增量；数据量大时需按 `docs/sync-design.md` 演进。

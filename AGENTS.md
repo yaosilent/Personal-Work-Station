@@ -70,12 +70,13 @@ npm run log -- "一句话说明本次迭代"
 - 图标按钮要有 `aria-label`；弹窗用 `Modal`；危险操作 `ConfirmDialog`。
 - 日期用 `utils/date.ts`；不要 `new Date('YYYY-MM-DD')`。
 
-## 6. 当前状态（2026-11-27）
+## 6. 当前状态（2026-11-27，阶段 1 完成，v0.2.0）
 
 - MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox` → 合并包。
-- 验证：typecheck ✅、lint 0 error/26 warning、test 45 passed（10 files）、build ✅（入口 275.49 kB / gzip 88.78）。
-- 已做：Android 真机验收、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git、安装入口修复、局域网 HTTP 的 SHA-256 回退。
-- 未做：changeLog 增量同步、AI 生成能力接入主流程、部分 P1 体验项；HarmonyOS 未单独验证。
+- 验证：typecheck ✅、lint 0 error/0 warning、test 64 passed（14 files）、build ✅（入口 278.67 kB / gzip 89.68，precache 31）。
+- 阶段 1 已做：PWA 更新提示（prompt + 两次 build 验证）、备份提醒、五页空/错/加载态与路由级重试、弹窗焦点管理、任务 100 条分页 + 知识树按层展开 + memo、暗色对比度、lint 清零、T-06–T-08 测试。
+- 已做（更早）：Android 真机验收、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git、安装入口修复、局域网 HTTP 的 SHA-256 回退。
+- 未做：changeLog 增量同步、AI 生成能力接入主流程、部分 P1 体验项；HarmonyOS 未单独验证。阶段 2A 尚未开始。
 - 已知限制见 `docs/pitfalls.md`；不要把它们悄悄「修」成假象。
 
 ## 7. 禁止的「聪明」做法

@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { Check, Clock3, Pencil, Timer, Trash2 } from 'lucide-react'
 import type { KnowledgeNode, Subject, Task } from '@/types/domain'
-import { PRIORITY_META } from '@/components/ui/StatusBadge'
+import { PRIORITY_META } from '@/components/ui/meta'
 import { formatDateShort } from '@/utils/date'
 
 interface TaskItemProps {

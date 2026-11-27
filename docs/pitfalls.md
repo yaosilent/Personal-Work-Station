@@ -1,7 +1,7 @@
 # 已知坑、临时 Workaround 与待重构点
 
 > 目的：让下一个人少踩同样的坑。新增坑位请带「现象 / 原因 / 处理 / 是否彻底解决」。
-> 最后更新：2026-11-26
+> 最后更新：2026-11-27（阶段 1）
 
 ## A. 工程与环境
 
@@ -170,9 +170,16 @@
 ### E-02 旧 Service Worker 缓存
 
 - **现象**：部署新版本后页面仍是旧资源。
-- **处理**：`registerType: 'autoUpdate'` + `cleanupOutdatedCaches` + `skipWaiting/clientsClaim`；必要时硬刷新/注销 SW。
-- **待办**：加「新版本可用，点击刷新」提示，避免自动刷新打断计时。
-- **状态**：基础已配，提示未做。
+- **处理**：改为 `registerType: 'prompt'`；新 SW 进入 waiting，不自动接管。`services/pwa-update.ts` 广播 `needRefresh`，全局 Toast / 设置页显示「有新版本」，用户点击后 `updateSW(true)` 才 skipWaiting + 刷新。
+- **不要**：把 `workbox.skipWaiting` 改回 `true`，否则 `onNeedRefresh` 永远不触发，且旧页会混用新旧 chunk。
+- **验证**：两次 build + preview，旧页保持旧 `index-*.js` 并收到提示；点击后切到新 chunk。
+- **状态**：已实现并实测。
+
+### E-09 preview 服务会动态读取 `dist`
+
+- **行为**：`vite preview` 不会把 dist 内容缓存在内存；替换 `dist` 后刷新即可拿到新文件。
+- **用途**：PWA 更新验证可以在同一 origin 上「旧构建 → 替换 dist → 重载」完成，不需要两个端口（不同端口是不同 origin，SW 不互通）。
+- **注意**：验证完要确认 `dist` 是最新构建，不要留下旧产物。
 
 ### E-03 HashRouter 的分享链接
 
@@ -232,23 +239,29 @@
 
 ### F-03 弹窗表单的 `set-state-in-effect`
 
-- **现象**：oxlint 报多条 `react(set-state-in-effect)`，多发生在「打开弹窗时用 props 初始化表单」。
-- **原因**：用 effect 同步 props 到 state。
-- **处理**：当前功能正确；后续可改为 `key={editingId}` 强制重挂载，或在打开事件中初始化。
-- **状态**：warning，非 bug。
+- **现象**：oxlint 报 `react(set-state-in-effect)`，多发生在「打开弹窗时用 props 初始化表单」。
+- **处理**：改为父组件 `key={open ? entityId : 'closed'}` 强制重挂载，表单在 `useState` 初始化器里读 props；设置页/专注卡改为渲染期派生（`draft ?? saved ?? default`）。
+- **状态**：已消除，0 warning。
 
 ### F-04 `children` prop 命名
 
 - **现象**：`TreeRow` 把子节点映射命名为 `children`，触发 `react(no-children-prop)`。
-- **处理**：功能正常；后续重命名为 `childMap`/`nodes` 消除警告。
-- **状态**：warning。
+- **处理**：改名为 `childNodes`。
+- **状态**：已消除。
 
 ### F-05 知识树递归渲染的性能
 
 - **风险**：知识点很多时递归渲染 + 每次搜索全量过滤可能卡顿。
-- **处理**：当前数据量小；搜索有 `useMemo`。
-- **待办**：虚拟列表/懒展开；搜索走索引或 Web Worker。
-- **状态**：未到瓶颈。
+- **处理**：默认 `expanded` 为空，只渲染根节点，逐层展开；`TreeRow` 用 `memo`，回调用 `useCallback`，子节点 map 用 `useMemo`；搜索命中截断为 100 条并提示。
+- **验证**：500 个节点初始 11 行，展开一个根后 60 行；搜索 490 条命中只渲染 100 条。
+- **状态**：已缓解；虚拟列表仍不做（不引新依赖）。
+
+### F-07 弹窗用 key 重挂载会丢焦点恢复
+
+- **现象**：为了重置表单给弹窗加 `key={open ? id : 'closed'}`，关闭时组件直接卸载，`open=false` 的 effect 不再执行，焦点回到 `body`。
+- **处理**：`Modal` 增加卸载清理，把开弹窗时记录的触发元素（`isConnected` 时）重新 focus；另外 Esc 由原生 `cancel` 先关闭 dialog，不能只靠 `element.open` 判断是否恢复。
+- **验证**：无头键盘实测 Esc 后焦点回到「新建任务」，危险确认默认焦点「取消」。
+- **状态**：已修复。
 
 ### F-06 快速连点底栏的触控延迟
 
@@ -258,9 +271,21 @@
 - **待办**：真机（Chrome/Quark）复核；若仍出现，记录机型、浏览器版本与复现步骤。
 - **状态**：已缓解，待真机确认。
 
+### A-06 Vitest + jsdom worker 启动超时
+
+- **现象**：默认并发下偶发 `Failed to start forks worker`，8 个文件通过、3 个 worker 超时；重跑可能通过。
+- **处理**：`vite.config.ts` 固定 `test.maxWorkers: 2`，稳定性优先；全量约 130s。
+- **注意**：不要为了提速改回无限并发；如需临时提速可命令行覆盖，但提交前用默认配置跑一遍。
+
+### B-10 直接写 IndexedDB 的数据不会触发 liveQuery
+
+- **现象**：压测时用浏览器 IndexedDB API 直接 `put` 1000 条，页面不刷新。
+- **原因**：Dexie `liveQuery` 只跟踪经 Dexie 的写入。
+- **处理**：外部写入后 `location.reload()` 再断言；这仅用于临时压测，产品内不要绕过 repository。
+
 ## G. 待重构点（按优先级）
 
-1. **路由级代码分割**：✅ 五页已 `lazy` + `Suspense`，入口从 589 kB 降至 274 kB；可继续拆设置页内部的备份/AI 逻辑。
+1. **路由级代码分割**：✅ 五页已 `lazy` + `Suspense`，入口从 589 kB 降至 278.67 kB（gzip 89.68 kB）；可继续拆设置页内部的备份/AI 逻辑。
 2. **`TodayPage` 拆分**：查询与派生数据抽 `useTodayData`，展示拆 `TodayHeader/Stats/TaskList/RecentSessions`。
 3. **计时结算服务化**：把「到点自动结束」从 `FocusCard` effect 移到 `services/focus.ts`，加幂等与失败重试。
 4. **跨午夜统计**：✅ 已完成；`segments` + `getSessionSecondsWithinRange` 按自然日交集计算，覆盖今日与近 7 天。

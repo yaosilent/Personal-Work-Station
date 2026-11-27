@@ -11,13 +11,10 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
-import {
-  EmptyState,
-  KnowledgeStatusBadge,
-  KNOWLEDGE_STATUS_META,
-} from '@/components/ui/StatusBadge'
+import { EmptyState, KnowledgeStatusBadge } from '@/components/ui/StatusBadge'
+import { KNOWLEDGE_STATUS_META } from '@/components/ui/meta'
 import {
   countDescendants,
   listKnowledgeNodes,
@@ -623,6 +620,7 @@ export function KnowledgePage() {
       )}
 
       <SubjectDialog
+        key={subjectDialogOpen ? (editingSubject?.id ?? 'new') : 'closed'}
         open={subjectDialogOpen}
         subject={editingSubject}
         onClose={() => setSubjectDialogOpen(false)}
@@ -630,6 +628,11 @@ export function KnowledgePage() {
 
       {activeSubject && (
         <KnowledgeDialog
+          key={
+            nodeDialogOpen
+              ? (editingNode?.id ?? `new-${defaultParentId ?? 'root'}`)
+              : 'closed'
+          }
           open={nodeDialogOpen}
           subjectId={activeSubject.id}
           node={editingNode}

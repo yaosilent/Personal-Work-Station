@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileUp, Loader2 } from 'lucide-react'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { Modal } from '@/components/ui/Modal'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import { listSubjects } from '@/db/repositories/subjects'
@@ -35,17 +35,6 @@ export function MarkdownImportDialog({ open, onClose, onImported }: MarkdownImpo
   const [busy, setBusy] = useState(false)
   const [parsing, setParsing] = useState(false)
   const [step, setStep] = useState<'edit' | 'preview'>('edit')
-
-  useEffect(() => {
-    if (!open) return
-    setStep('edit')
-    setParsed(null)
-    setResolved([])
-    setSelected(new Set())
-    setTitles({})
-    setBusy(false)
-    setParsing(false)
-  }, [open])
 
   const selectedCount = selected.size
   const duplicates = useMemo(

@@ -1,40 +1,11 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
-
-export interface ToastAction {
-  label: string
-  onClick: () => void
-}
-
-export interface ToastOptions {
-  tone?: 'default' | 'error'
-  action?: ToastAction
-  duration?: number
-}
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ToastContext, type ShowToast, type ToastAction } from '@/components/ui/toast-context'
 
 interface ToastItem {
   id: number
   message: string
   tone: 'default' | 'error'
   action?: ToastAction
-}
-
-type ShowToast = (message: string, options?: ToastOptions) => void
-
-const ToastContext = createContext<ShowToast | null>(null)
-
-export function useToast(): ShowToast {
-  const show = useContext(ToastContext)
-  if (!show) throw new Error('useToast 必须在 ToastProvider 内使用')
-  return show
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, GitMerge, Loader2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { readStudyBoxFile } from '@/services/studybox'
 import {

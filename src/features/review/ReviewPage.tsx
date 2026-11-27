@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { EmptyState, KnowledgeStatusBadge } from '@/components/ui/StatusBadge'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import {
@@ -306,7 +306,11 @@ export function ReviewPage() {
         <span>v1 不要求 FSRS；复习日期由简单规则或你手动决定，系统只负责提醒与记录。</span>
       </div>
 
-      <QuestionDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
+      <QuestionDialog
+        key={dialogOpen ? 'open' : 'closed'}
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+      />
     </>
   )
 }

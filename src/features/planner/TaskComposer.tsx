@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import { listSubjects } from '@/db/repositories/subjects'
 import { createTask, updateTaskFromDraft } from '@/db/repositories/tasks'
 import { formatZodError, type TaskDraft } from '@/db/validation'
 import { Modal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
-import type { ISODate, Task, TaskPriority } from '@/types/domain'
+import type { ISODate, KnowledgeNode, Subject, Task, TaskPriority } from '@/types/domain'
+
+const EMPTY_SUBJECTS: Subject[] = []
+const EMPTY_NODES: KnowledgeNode[] = []
 
 interface TaskComposerProps {
   open: boolean
@@ -57,17 +60,12 @@ function formFromTask(task: Task): FormState {
 export function TaskComposer({ open, task, defaultDate, onClose, onSaved }: TaskComposerProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
-  const [form, setForm] = useState<FormState>(() => emptyForm(defaultDate))
+  // 父组件用 key 在打开/切换任务时重挂载，这里只在挂载时初始化一次。
+  const [form, setForm] = useState<FormState>(() => (task ? formFromTask(task) : emptyForm(defaultDate)))
   const [error, setError] = useState('')
 
-  const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
-
-  useEffect(() => {
-    if (!open) return
-    setForm(task ? formFromTask(task) : emptyForm(defaultDate))
-    setError('')
-  }, [open, task, defaultDate])
+  const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
+  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
 
   const nodeOptions = useMemo(() => {
     const subjectName = new Map(subjects.map((subject) => [subject.id, subject.name]))

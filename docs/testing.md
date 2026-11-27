@@ -23,15 +23,17 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-27 17:20）：
+当前基线（2026-11-27 19:00，阶段 1 后）：
 
 ```text
-Test Files  10 passed (10)
-Tests       45 passed (45)
+Test Files  14 passed (14)
+Tests       64 passed (64)
 typecheck   passed
-lint        0 errors / 26 warnings
-build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
+lint        0 errors / 0 warnings
+build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 ```
+
+> Vitest 在本机默认并发下 jsdom worker 偶发启动超时；`vite.config.ts` 固定 `test.maxWorkers: 2`，代价是单次全量约 130s。
 
 ## 3. 已覆盖用例
 
@@ -77,13 +79,16 @@ build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 - 软删知识点：只影响子树，其他任务关联保持不变。
 - 软删任务：从按日列表/待重新安排消失，恢复后回到列表。
 
-### 3.6 `src/services/sync.test.ts`（5）
+### 3.6 `src/services/sync.test.ts`（8）
 
 - 预览分类：新增、删除、冲突、追加、完全相同；源设备/导出时间/校验和透传。
 - 应用合并：新增 + 采用对方 + 追加；再次导入无变化（幂等）。
 - 冲突默认跳过：不覆盖本机。
 - 对象键顺序不同不产生假冲突。
 - 科目删除级联知识点子树，并清空任务引用。
+- 空合并包：五类结果均为空，应用后不写任何数据。
+- 全冲突：科目/知识点/任务各一条冲突，默认全部保留本机；逐项选「采用对方」后 3 条全部替换。
+- 只删除父知识点：子节点被级联归档，任务 `knowledgeIds` 清空但保留科目关联。
 
 ### 3.7 `src/services/ai/provider.test.ts`（3）
 
@@ -109,6 +114,26 @@ build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 - 结果与 Node `crypto.createHash('sha256')` 的已知向量一致。
 - 供局域网 HTTP 环境在无 `crypto.subtle` 时校验 SHA-256 包。
 
+### 3.11 `src/db/repositories/questions.test.ts`（4，T-06）
+
+- 「一般」：2 → 4 → 8 → 16 → 32 → 60 → 60，`dueDate` 同步推进。
+- 「容易」：4 → 12 → 36 → 108 → 120 → 120。
+- 「困难」：无论之前间隔多大都回到 1 天。
+- `listDueReviews` 排除软删（suspended）与未来到期项。
+
+### 3.12 `src/domain/stats.test.ts`（2）+ `src/db/repositories/stats.test.ts`（2，T-07）
+
+- 完成率：无任务返回 `null`；取消任务不计入；done/total 分开返回。
+- 专注时长只累加 completed 会话的 `elapsedSeconds`，running 不计。
+- 正确率只由已判定 Attempt 计算；只有 `isCorrect=null` 时返回 `null`。
+- 修改错题/作答不影响专注时长，反之亦然（互不推导）。
+
+### 3.13 `src/services/backup-reminder.test.ts`（8，S1-02）
+
+- 空数据不提醒；刚备份且新增少不提醒；从未备份但有数据提醒。
+- >7 天、>30 条任务/错题分别触发；关闭后 3 天内 `dismissedRecently=true`，4 天后恢复。
+- `markBackupExported` 记录当时计数；之后新增 1 条只影响 `tasksSince`，不误报。
+
 ## 4. 测试补齐清单（按优先级）
 
 | ID   | 用例                                               | 价值                             |
@@ -118,9 +143,9 @@ build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 | T-03 | 导出 → 恢复 → 逐表 deep equal（含"恢复替换"）      | ✅ studybox.test                 |
 | T-04 | 软删除科目级联知识点并解除任务关联                 | ✅ repositories.test             |
 | T-05 | 软删除父知识点递归处理子树、合并后清理悬空引用     | ✅ repositories.test / sync.test |
-| T-06 | `listDueReviews` 过滤 suspended/未来日期           | 复习队列                         |
-| T-07 | `recordReview` 间隔上限（60/120 天）               | 业务规则                         |
-| T-08 | 统计只算 completed 会话，不含 running              | 统计诚实                         |
+| T-06 | 复习间隔 2/3 倍与 60/120 上限；`listDueReviews` 过滤 suspended/未来 | ✅ questions.test |
+| T-07 | 统计口径：完成率、专注时长、正确率互不推导；只算 completed | ✅ domain/stats.test + stats.test |
+| T-08 | 合并边界：空包、全冲突、父节点删除后的引用清理 | ✅ sync.test |
 | T-09 | Markdown 同名多义知识点不误连                      | 导入正确性                       |
 | T-10 | 移动端任务完成/删除/撤销组件行为                   | ✅ TaskItem.test                 |
 | T-11 | `beforeinstallprompt` 在设置页懒加载前触发仍被捕获 | ✅ install-prompt.test           |
@@ -174,6 +199,7 @@ build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 - [x] 离线时显示离线横幅；核心页面可读，写入本地成功（无头 Chrome 已验证）。
 - [x] 安装到桌面后独立窗口打开，主题色/图标正确（Android Chrome 真机已验证）。
 - [ ] 清空缓存/注销 SW 后能恢复正常加载。
+- [x] 更新提示（2026-11-27，无头 Chrome）：先 build `0.1.0` 并 preview，旧页注册 SW；替换为 `0.2.0` 构建后重载，旧 SW 继续服务旧 chunk（`index-b1jH1tAD.js`）并出现「有新版本可用」；点击「立即刷新」后 chunk 切到新构建。未刷新时不会混用新旧 chunk。
 
 ### 5.4 边界
 
@@ -182,8 +208,16 @@ build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 - [x] 合并后悬空引用：删除科目/父知识点会软删子树，并清空任务/错题引用（sync.test）。
 - [ ] 导入 100 MB 以上文件被拒；空文件被拒。
 - [ ] 导入旧 schema 包（schemaVersion < 当前）可恢复；更高版本被拒。
-- [ ] 删除知识点后，任务的 `knowledgeIds` 不出现悬空展示。
+- [x] 删除知识点后，任务的 `knowledgeIds` 不出现悬空展示（含只删父节点：子节点归档、任务引用清空）。
 - [ ] 刷新时正在运行的会话恢复为运行中，不重复计时。
+
+### 5.5 阶段 1 补充验证（2026-11-27，无头 Chrome + CDP）
+
+- [x] 390/1440 两档逐页（今日/计划/知识/复习/设置）`scrollWidth == clientWidth`，无横向溢出。
+- [x] 弹窗键盘：打开聚焦标题输入；Tab 8 次不逃逸；Esc 关闭且焦点回「新建任务」；危险确认默认聚焦「取消」；纯键盘完成新建→保存。
+- [x] 大列表：1000 条任务首屏渲染 100 条，「加载更多」后 200 条；500 知识点默认只渲染 11 个根节点，展开一个根后 60 行；搜索「压测子节点」命中被截断为 100 条并提示。
+- [x] axe color-contrast：设置页/复习页在 light/dark 下均 0 violation（各 1 条 incomplete，属无法自动判定的背景）。
+- [x] 自定义对比度计算：light/dark 的 muted、amber、green、red、blue 文本组合 4.80–6.62，均 ≥ 4.5。
 
 ## 6. fake-indexeddb 注意事项
 

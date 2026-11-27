@@ -1,6 +1,6 @@
 # 任务清单、进度与优先级
 
-> 状态快照：2026-11-27 17:50（Asia/Shanghai）· MVP `0.1.0`
+> 状态快照：2026-11-27 19:00（Asia/Shanghai）· `0.2.0` · 阶段 1 完成
 > 图例：`[x]` 已完成并验证；`[~]` 已实现待验证/有已知限制；`[ ]` 未开始。
 > 每次迭代先改本文件，再写代码；完成项必须附验证方式。
 
@@ -20,7 +20,8 @@
 ## 1. 当前结论
 
 MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 → 学习记录 → 知识关联 → 错题/复习 → 统计 → `.studybox` 导出/恢复**；此前补上**合并包、AI 接口边界、跨午夜精确归账、组件/仓储/合并测试**；本轮修复**安装入口事件丢失**，并为快速切页增加触控与预加载缓解。用户已在 Android 真机完成安装、离线、锁屏计时、双设备合并与快速切页验收；合并包的 SHA-256 校验新增纯 JS 回退，局域网 HTTP 也能导入。
-自动化验证：`typecheck` ✅、`lint` 0 error / 26 warning ✅、`test` 45 passed（10 files）✅、`build` ✅（入口 275.49 kB / gzip 88.78 kB，路由已拆包）、320–1440px 无头浏览器走查 ✅、断网重载 ✅、6x CPU 触控连点 18 轮 ✅、Android 真机 ✅。
+自动化验证（阶段 1 后）：`typecheck` ✅、`lint` 0 error / 0 warning ✅、`test` 64 passed（14 files）✅、`build` ✅（入口 278.67 kB / gzip 89.68 kB，precache 31，路由已拆包）、390/1440px 无横向溢出 ✅、axe color-contrast 设置/复习页 0 violation（明暗各一次）✅。
+阶段 1 新增：PWA 更新提示（两次 build + preview 实测旧页收提示、刷新后 chunk 切换）、备份提醒（7 天/30 条阈值 + 3 天静默）、五页空/错/加载态与路由级重试、弹窗焦点管理与危险确认默认「取消」、任务 100 条分页 + 知识树按层展开 + memo、暗色对比度修正、lint 债清零、T-06–T-08 测试。
 尚未完成：changeLog 增量同步、AI 生成能力接入主流程、部分 P1 体验项。
 
 ## 2. P0 — MVP 收尾（本迭代）
@@ -47,6 +48,22 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | P0-18 | AI 接口边界                   | [x]  | Mock / OpenAI 兼容；Key 仅 sessionStorage；不自动写业务数据；3 例测试                                        |
 | P0-19 | 安装入口事件捕获              | [x]  | `beforeinstallprompt` 在入口捕获，不再依赖设置页挂载时机；1 例测试；合成事件实测可出按钮                     |
 | P0-20 | 快速切页触控缓解              | [x]  | 底栏/侧栏 `touch-action: manipulation`；空闲预加载五页 chunk；无头 18 轮 + Android 真机快速连点均通过         |
+
+## 2A. 阶段 1 — 体验与工程债收尾（本阶段）
+
+> 约束：不改 schema、不引新依赖、不动同步/AI、不 push、不改已发布 tag。
+> 每个可独立验证的点单独提交；每个提交前跑 typecheck + lint + test + build。
+
+| ID    | 任务                  | 状态 | 验收/验证                                                                                                            |
+| ----- | --------------------- | ---- | -------------------------------------------------------------------------------------------------------------------- |
+| S1-01 | PWA 更新提示          | [x]  | `registerType:'prompt'` + `skipWaiting:false`；`services/pwa-update` 广播；两次 build + preview：旧页出「有新版本」、点击后 chunk 从 `index-b1jH1tAD` 切到新构建，未刷新时保持旧 chunk |
+| S1-02 | 备份提醒              | [x]  | `services/backup-reminder` 纯函数 + 今日可关闭卡片 + 3 天静默 + 设置页「备份状态」；`backup-reminder.test` 8 例覆盖空/刚备份/7 天/30 条/静默 |
+| S1-03 | 空/错/加载态统一      | [x]  | `PageErrorBoundary` 路由级重试；知识/复习补首次加载；`AppErrorBoundary` 重试/回今日；seed/复习/删除/保存/解析按钮 busy |
+| S1-04 | 弹窗可访问性          | [x]  | 无头键盘实测：新建任务打开聚焦标题、Tab 不逃逸、Esc 关闭且焦点回触发按钮、危险确认默认聚焦「取消」；表单 key 重挂载 + 卸载清理恢复焦点 |
+| S1-05 | 大列表性能            | [x]  | TaskItem/TreeRow `memo` + 稳定回调/知识点数组；任务首屏 100 条（加载更多→200）；知识树默认只渲染根（11→展开后 60）；搜索上限 100 |
+| S1-06 | 暗色对比度            | [x]  | 调整 light `ink-faint/amber/green`、dark `ink-faint`；计算对比度 4.80–6.62（AA）；axe color-contrast 明/暗设置+复习 0 violation（1 incomplete）；优先级点有 `role="img"` + 文本标签 |
+| S1-07 | lint 债               | [x]  | `oxlint` 0 error / 0 warning；META 移 `ui/meta.ts`、`useToast` 移 `hooks/useToast.ts`、TreeRow `childNodes`、effect 初始化改 key/渲染期派生、`?? []` 改稳定常量 |
+| S1-08 | 补测试 T-06–T-08      | [x]  | `questions.test`（2/3 倍与 60/120 上限、due 过滤）、`stats.test`/`domain/stats.test`（完成率/专注/正确率互不推导）、`sync.test`（空包/全冲突/父节点删除清理） |
 
 ## 3. P1 — 下一迭代（稳定性与体验）
 

@@ -15,7 +15,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/Modal'
 import { AiSettingsCard } from '@/features/settings/AiSettingsCard'
 import { SyncMergeDialog } from '@/features/settings/SyncMergeDialog'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useInstallPrompt } from '@/hooks/useInstallPrompt'
 import { usePwaUpdate } from '@/hooks/usePwaUpdate'
@@ -61,7 +61,9 @@ export function SettingsPage() {
     return { subjects, nodes, tasks, sessions }
   }, [])
 
-  const [minutes, setMinutes] = useState('25')
+  const [minutesDraft, setMinutesDraft] = useState<string | null>(null)
+  // 未编辑时跟随已保存设置；编辑后使用本地草稿，避免 effect 同步。
+  const minutes = minutesDraft ?? (defaultMinutes === undefined ? '' : String(defaultMinutes))
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
   const install = useInstallPrompt()
@@ -69,10 +71,6 @@ export function SettingsPage() {
   const [confirmReset, setConfirmReset] = useState(false)
   const [pendingRestore, setPendingRestore] = useState<StudyBoxBundle | null>(null)
   const [mergeOpen, setMergeOpen] = useState(false)
-
-  useEffect(() => {
-    if (defaultMinutes !== undefined) setMinutes(String(defaultMinutes))
-  }, [defaultMinutes])
 
   useEffect(() => {
     if (!navigator.storage) return
@@ -93,6 +91,7 @@ export function SettingsPage() {
       }
       try {
         await setDefaultFocusMinutes(parsed)
+        setMinutesDraft(null)
         toast('默认专注时长已保存')
       } catch {
         toast('保存失败，请重试', { tone: 'error' })
@@ -236,7 +235,7 @@ export function SettingsPage() {
                 min={1}
                 max={MAX_FOCUS_MINUTES}
                 value={minutes}
-                onChange={(event) => setMinutes(event.target.value)}
+                onChange={(event) => setMinutesDraft(event.target.value)}
                 style={{ width: 88, minHeight: 36 }}
                 aria-label="默认专注时长（分钟）"
               />
@@ -258,7 +257,7 @@ export function SettingsPage() {
                 key={preset}
                 type="button"
                 className={`chip${Number(minutes) === preset ? ' is-active' : ''}`}
-                onClick={() => setMinutes(String(preset))}
+                onClick={() => setMinutesDraft(String(preset))}
               >
                 {preset} 分钟
               </button>

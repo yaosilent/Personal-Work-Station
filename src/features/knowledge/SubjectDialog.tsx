@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import {
   createSubject,
@@ -20,18 +20,11 @@ interface SubjectDialogProps {
 export function SubjectDialog({ open, subject, onClose, onSaved }: SubjectDialogProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
-  const [name, setName] = useState('')
-  const [color, setColor] = useState<string>(SUBJECT_COLORS[0])
-  const [description, setDescription] = useState('')
+  // 父组件用 key 控制重挂载，打开时直接按 props 初始化。
+  const [name, setName] = useState(() => subject?.name ?? '')
+  const [color, setColor] = useState<string>(() => subject?.color ?? SUBJECT_COLORS[0])
+  const [description, setDescription] = useState(() => subject?.description ?? '')
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setName(subject?.name ?? '')
-    setColor(subject?.color ?? SUBJECT_COLORS[0])
-    setDescription(subject?.description ?? '')
-    setError(null)
-  }, [open, subject])
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()

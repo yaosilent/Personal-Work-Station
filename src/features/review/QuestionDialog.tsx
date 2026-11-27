@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Modal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import {
   createQuestion,
@@ -12,7 +12,10 @@ import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import { listSubjects } from '@/db/repositories/subjects'
 import { formatZodError, questionDraftSchema, type QuestionDraft } from '@/db/validation'
 import { addDaysKey, todayKey } from '@/utils/date'
-import type { ErrorType, Question } from '@/types/domain'
+import type { ErrorType, KnowledgeNode, Question, Subject } from '@/types/domain'
+
+const EMPTY_SUBJECTS: Subject[] = []
+const EMPTY_NODES: KnowledgeNode[] = []
 
 interface QuestionDialogProps {
   open: boolean
@@ -26,33 +29,20 @@ const ERROR_TYPES = Object.keys(ERROR_TYPE_META) as ErrorType[]
 export function QuestionDialog({ open, question, onClose, onSaved }: QuestionDialogProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
-  const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
+  const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
+  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
 
-  const [subjectId, setSubjectId] = useState('')
-  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([])
-  const [content, setContent] = useState('')
-  const [userAnswer, setUserAnswer] = useState('')
-  const [correctAnswer, setCorrectAnswer] = useState('')
-  const [explanation, setExplanation] = useState('')
-  const [errorType, setErrorType] = useState<ErrorType>('concept')
-  const [source, setSource] = useState('')
-  const [dueDate, setDueDate] = useState(addDaysKey(todayKey(), 1))
+  // 父组件用 key 控制重挂载，避免在 effect 中同步外部 props。
+  const [subjectId, setSubjectId] = useState(() => question?.subjectId ?? '')
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>(() => question?.knowledgeIds ?? [])
+  const [content, setContent] = useState(() => question?.content ?? '')
+  const [userAnswer, setUserAnswer] = useState(() => question?.userAnswer ?? '')
+  const [correctAnswer, setCorrectAnswer] = useState(() => question?.correctAnswer ?? '')
+  const [explanation, setExplanation] = useState(() => question?.explanation ?? '')
+  const [errorType, setErrorType] = useState<ErrorType>(() => question?.errorType ?? 'concept')
+  const [source, setSource] = useState(() => question?.source ?? '')
+  const [dueDate, setDueDate] = useState(() => addDaysKey(todayKey(), 1))
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setSubjectId(question?.subjectId ?? '')
-    setKnowledgeIds(question?.knowledgeIds ?? [])
-    setContent(question?.content ?? '')
-    setUserAnswer(question?.userAnswer ?? '')
-    setCorrectAnswer(question?.correctAnswer ?? '')
-    setExplanation(question?.explanation ?? '')
-    setErrorType(question?.errorType ?? 'concept')
-    setSource(question?.source ?? '')
-    setDueDate(addDaysKey(todayKey(), 1))
-    setError(null)
-  }, [open, question])
 
   const filteredNodes = useMemo(
     () => nodes.filter((node) => !subjectId || node.subjectId === subjectId),

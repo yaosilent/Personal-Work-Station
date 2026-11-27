@@ -21,6 +21,14 @@ function getFocusable(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>(selector)
 }
 
+/** 表单弹窗优先聚焦第一个输入控件，比聚焦右上角关闭按钮更符合预期。 */
+function getInitialFocus(container: HTMLElement): HTMLElement | null {
+  const field = container.querySelector<HTMLElement>(
+    'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+  )
+  return field ?? getFocusable(container)
+}
+
 /**
  * 基于原生 <dialog> 的弹层：showModal 自带焦点陷阱与 Esc 关闭。
  * 额外处理两件浏览器差异较大的事：
@@ -46,19 +54,28 @@ export function Modal({
       restoreRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null
       element.showModal()
-      const preferred = initialFocusRef?.current
-      if (preferred) {
-        preferred.focus()
-      } else if (!element.contains(document.activeElement)) {
-        getFocusable(element)?.focus()
-      }
+      const preferred = initialFocusRef?.current ?? getInitialFocus(element)
+      preferred?.focus()
     }
-    if (!open && element.open) {
-      element.close()
-      restoreRef.current?.focus()
+    if (!open) {
+      if (element.open) element.close()
+      // 原生 Esc 会先关闭 dialog，这里不能只依赖 element.open 判断。
+      const restore = restoreRef.current
       restoreRef.current = null
+      if (restore?.isConnected) restore.focus()
     }
   }, [open, initialFocusRef])
+
+  // 表单弹窗用 key 重挂载来重置状态，关闭时组件会直接卸载；
+  // 因此卸载清理里也要把焦点还给触发按钮。
+  useEffect(
+    () => () => {
+      const restore = restoreRef.current
+      restoreRef.current = null
+      if (restore?.isConnected) restore.focus()
+    },
+    [],
+  )
 
   return (
     <dialog

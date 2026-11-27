@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Modal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import {
   createKnowledgeNode,
@@ -47,26 +47,15 @@ export function KnowledgeDialog({
 }: KnowledgeDialogProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
-  const [title, setTitle] = useState('')
-  const [parentId, setParentId] = useState('')
-  const [summary, setSummary] = useState('')
-  const [goal, setGoal] = useState('')
-  const [status, setStatus] = useState<KnowledgeStatus>('not_started')
-  const [tags, setTags] = useState('')
-  const [notes, setNotes] = useState('')
+  // 父组件用 key 控制重挂载，打开时直接按 props 初始化。
+  const [title, setTitle] = useState(() => node?.title ?? '')
+  const [parentId, setParentId] = useState(() => node?.parentId ?? defaultParentId ?? '')
+  const [summary, setSummary] = useState(() => node?.summary ?? '')
+  const [goal, setGoal] = useState(() => node?.goal ?? '')
+  const [status, setStatus] = useState<KnowledgeStatus>(() => node?.status ?? 'not_started')
+  const [tags, setTags] = useState(() => node?.tags.join('，') ?? '')
+  const [notes, setNotes] = useState(() => node?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setTitle(node?.title ?? '')
-    setParentId(node?.parentId ?? defaultParentId ?? '')
-    setSummary(node?.summary ?? '')
-    setGoal(node?.goal ?? '')
-    setStatus(node?.status ?? 'not_started')
-    setTags(node?.tags.join('，') ?? '')
-    setNotes(node?.notes ?? '')
-    setError(null)
-  }, [open, node, defaultParentId])
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()

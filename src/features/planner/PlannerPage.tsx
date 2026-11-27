@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   CalendarDays,
@@ -8,7 +8,7 @@ import {
   Inbox,
   Plus,
 } from 'lucide-react'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { EmptyState } from '@/components/ui/StatusBadge'
 import { useTodayKey } from '@/hooks/useNow'
 import { usePagedList } from '@/hooks/usePagedList'
@@ -31,27 +31,26 @@ import {
   formatDateLabel,
   formatMinutes,
 } from '@/utils/date'
-import type { KnowledgeNode, Task } from '@/types/domain'
+import type { KnowledgeNode, Subject, Task } from '@/types/domain'
 
 const EMPTY_NODES: KnowledgeNode[] = []
+const EMPTY_SUBJECTS: Subject[] = []
 const PAGE_SIZE = 100
 
 export function PlannerPage() {
   const today = useTodayKey()
   const toast = useToast()
-  const [date, setDate] = useState(today)
+  // null 表示跟随“今天”，跨午夜自动更新；用户翻页后才固定某一天。
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const date = selectedDate ?? today
   const [composerOpen, setComposerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
 
-  useEffect(() => {
-    setDate((previous) => (previous === today ? previous : today))
-  }, [today])
-
   const tasks = useLiveQuery(() => listTasksByDate(date), [date])
   const overdue = useLiveQuery(() => listOverdueTasks(today), [today])
-  const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
+  const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
+  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
 
   const subjectById = useMemo(() => new Map(subjects.map((item) => [item.id, item])), [subjects])
   const nodeById = useMemo(() => new Map(nodes.map((item) => [item.id, item])), [nodes])
@@ -166,7 +165,7 @@ export function PlannerPage() {
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setDate(addDaysKey(date, -1))}
+            onClick={() => setSelectedDate(addDaysKey(date, -1))}
             aria-label="前一天"
           >
             <ChevronLeft />
@@ -178,7 +177,7 @@ export function PlannerPage() {
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setDate(addDaysKey(date, 1))}
+            onClick={() => setSelectedDate(addDaysKey(date, 1))}
             aria-label="后一天"
           >
             <ChevronRight />
@@ -192,14 +191,14 @@ export function PlannerPage() {
             aria-label="选择日期"
             value={date}
             onChange={(event) => {
-              if (event.target.value) setDate(event.target.value)
+              if (event.target.value) setSelectedDate(event.target.value)
             }}
             style={{ width: 150, minHeight: 36 }}
           />
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            onClick={() => setDate(today)}
+            onClick={() => setSelectedDate(null)}
             disabled={date === today}
           >
             回到今天
@@ -338,6 +337,7 @@ export function PlannerPage() {
       </div>
 
       <TaskComposer
+        key={composerOpen ? (editingTask?.id ?? 'new') : 'closed'}
         open={composerOpen}
         task={editingTask}
         defaultDate={date}
@@ -345,6 +345,7 @@ export function PlannerPage() {
       />
 
       <MarkdownImportDialog
+        key={importOpen ? 'open' : 'closed'}
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={() => setImportOpen(false)}

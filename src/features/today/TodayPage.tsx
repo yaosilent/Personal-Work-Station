@@ -14,7 +14,7 @@ import {
   Timer,
   X,
 } from 'lucide-react'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { EmptyState } from '@/components/ui/StatusBadge'
 import { useFocusTimer } from '@/hooks/useFocusTimer'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
@@ -32,14 +32,16 @@ import {
 import { listCompletedSessionsForDay } from '@/db/repositories/sessions'
 import { listSubjects } from '@/db/repositories/subjects'
 import { dismissBackupReminder, getBackupReminder } from '@/services/backup-reminder'
+import { getTaskCompletion } from '@/domain/stats'
 import { TaskItem } from '@/features/planner/TaskItem'
 import { TaskComposer } from '@/features/planner/TaskComposer'
 import { FocusCard } from '@/features/focus/FocusCard'
 import { StatsPanel } from '@/features/analytics/StatsPanel'
 import { formatClock, formatDateHeading, formatMinutes, formatTime, greeting } from '@/utils/date'
-import type { KnowledgeNode, StudySession, Task } from '@/types/domain'
+import type { KnowledgeNode, StudySession, Subject, Task } from '@/types/domain'
 
 const EMPTY_NODES: KnowledgeNode[] = []
+const EMPTY_SUBJECTS: Subject[] = []
 const PAGE_SIZE = 100
 
 export function TodayPage() {
@@ -54,8 +56,8 @@ export function TodayPage() {
   const hasData = useLiveQuery(() => hasAnyData(), [])
   const tasks = useLiveQuery(() => listTasksByDate(today), [today])
   const overdue = useLiveQuery(() => listOverdueTasks(today), [today])
-  const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
+  const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
+  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
   const sessions = useLiveQuery(() => listCompletedSessionsForDay(today), [today]) ?? []
   const backupReminder = useLiveQuery(() => getBackupReminder(), [])
   const showBackupReminder = Boolean(backupReminder?.due && !backupReminder.dismissedRecently)
@@ -67,6 +69,8 @@ export function TodayPage() {
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
 
   const activeTasks = (tasks ?? []).filter((task) => task.status !== 'cancelled')
+  const completion = getTaskCompletion(tasks ?? [])
+  const completionRate = Math.round((completion.rate ?? 0) * 100)
   const { visible: visibleTasks, hasMore, showMore, total: totalTasks } = usePagedList(
     activeTasks,
     PAGE_SIZE,
@@ -84,9 +88,6 @@ export function TodayPage() {
     }
     return map
   }, [tasks, nodeById])
-  const doneTasks = activeTasks.filter((task) => task.status === 'done')
-  const completionRate =
-    activeTasks.length === 0 ? 0 : Math.round((doneTasks.length / activeTasks.length) * 100)
   const completedSeconds = sessions.reduce((total, session) => total + session.elapsedSeconds, 0)
   const liveSeconds = timer.session ? timer.elapsedSeconds : 0
   const focusSeconds = completedSeconds + liveSeconds
@@ -172,6 +173,7 @@ export function TodayPage() {
       <>
         <Welcome onSeed={handleSeed} onNewTask={openNewTask} seeding={seeding} />
         <TaskComposer
+          key={composerOpen ? (editingTask?.id ?? 'new') : 'closed'}
           open={composerOpen}
           task={editingTask}
           defaultDate={today}
@@ -188,9 +190,9 @@ export function TodayPage() {
           <p className="eyebrow">{formatDateHeading(today)}</p>
           <h1 className="today-greeting">{greeting()}，今天学点什么？</h1>
           <p className="today-date">
-            {activeTasks.length === 0
+            {completion.total === 0
               ? '今天还没有安排任务，可以先建一个 25 分钟的小目标。'
-              : `今日 ${activeTasks.length} 项任务，已完成 ${doneTasks.length} 项。`}
+              : `今日 ${completion.total} 项任务，已完成 ${completion.done} 项。`}
           </p>
         </div>
         <div className="today-focus-line">
@@ -243,8 +245,8 @@ export function TodayPage() {
             今日任务
           </p>
           <p className="stat-value">
-            {doneTasks.length}
-            <small>/ {activeTasks.length}</small>
+            {completion.done}
+            <small>/ {completion.total}</small>
           </p>
           <div className="progress" style={{ marginTop: 8 }}>
             <span style={{ width: `${completionRate}%` }} />
@@ -297,7 +299,7 @@ export function TodayPage() {
 
             {tasks === undefined ? (
               <p className="muted">正在读取本地数据…</p>
-            ) : activeTasks.length === 0 ? (
+            ) : completion.total === 0 ? (
               <EmptyState
                 icon={CheckCircle2}
                 title="今天还是空白"
@@ -405,6 +407,7 @@ export function TodayPage() {
       <StatsPanel />
 
       <TaskComposer
+        key={composerOpen ? (editingTask?.id ?? 'new') : 'closed'}
         open={composerOpen}
         task={editingTask}
         defaultDate={today}

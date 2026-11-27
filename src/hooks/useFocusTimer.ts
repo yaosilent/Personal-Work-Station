@@ -25,10 +25,7 @@ export function useFocusTimer(): FocusTimerState {
   const isRunning = session?.status === 'running'
 
   useEffect(() => {
-    if (!isRunning) {
-      setNow(Date.now())
-      return
-    }
+    if (!isRunning) return
     const timer = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(timer)
   }, [isRunning, session?.id])

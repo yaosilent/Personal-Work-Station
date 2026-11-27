@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { usePwaUpdate } from '@/hooks/usePwaUpdate'
 import { applyPwaUpdate } from '@/services/pwa-update'
 

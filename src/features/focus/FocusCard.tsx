@@ -10,7 +10,7 @@ import {
 import { getDefaultFocusMinutes } from '@/db/repositories/settings'
 import { getTask } from '@/db/repositories/tasks'
 import { DEFAULT_FOCUS_MINUTES, FOCUS_PRESETS } from '@/config'
-import { useToast } from '@/components/ui/Toast'
+import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import type { FocusTimerState } from '@/hooks/useFocusTimer'
 import { formatClock, formatMinutes } from '@/utils/date'
@@ -27,7 +27,7 @@ interface FocusCardProps {
 export function FocusCard({ timer, tasks }: FocusCardProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
-  const [targetMinutes, setTargetMinutes] = useState(DEFAULT_FOCUS_MINUTES)
+  const [targetOverride, setTargetOverride] = useState<number | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState('')
   const finishingRef = useRef(false)
 
@@ -38,9 +38,8 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
     [session?.taskId],
   )
 
-  useEffect(() => {
-    if (savedDefault) setTargetMinutes(savedDefault)
-  }, [savedDefault])
+  // 用户拖动/点选后覆盖默认值；未操作时始终跟随设置页，无需 effect 同步。
+  const targetMinutes = targetOverride ?? savedDefault ?? DEFAULT_FOCUS_MINUTES
 
   // 到点自动结算，避免用户离开页面后计时状态悬空。
   useEffect(() => {
@@ -212,7 +211,7 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
                   key={minutes}
                   type="button"
                   className={`preset${targetMinutes === minutes ? ' active' : ''}`}
-                  onClick={() => setTargetMinutes(minutes)}
+                  onClick={() => setTargetOverride(minutes)}
                   aria-pressed={targetMinutes === minutes}
                 >
                   {minutes} 分钟

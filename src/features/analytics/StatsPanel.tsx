@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BarChart3, Brain, Clock3 } from 'lucide-react'
 import { getQuestionStats } from '@/db/repositories/questions'
 import { getFocusSummary, getKnowledgeBreakdown } from '@/db/repositories/stats'
-import { KNOWLEDGE_STATUS_META } from '@/components/ui/StatusBadge'
+import { KNOWLEDGE_STATUS_META } from '@/components/ui/meta'
 import { formatMinutes } from '@/utils/date'
 import type { KnowledgeStatus } from '@/types/domain'
 

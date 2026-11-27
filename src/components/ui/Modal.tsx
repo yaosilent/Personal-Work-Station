@@ -1,6 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
+/** 只读 current，允许 RefObject<HTMLButtonElement> 传给更宽的元素类型。 */
+type FocusTarget = { readonly current: HTMLElement | null }
+
 interface ModalProps {
   open: boolean
   title: string
@@ -8,21 +11,54 @@ interface ModalProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** 打开时优先聚焦的元素，例如危险确认里的「取消」。 */
+  initialFocusRef?: FocusTarget
+}
+
+function getFocusable(container: HTMLElement): HTMLElement | null {
+  const selector =
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  return container.querySelector<HTMLElement>(selector)
 }
 
 /**
- * 基于原生 <dialog> 的弹层：自带焦点陷阱与 Esc 关闭，
- * 点击遮罩关闭，打开时不锁定 body 滚动（移动端更稳定）。
+ * 基于原生 <dialog> 的弹层：showModal 自带焦点陷阱与 Esc 关闭。
+ * 额外处理两件浏览器差异较大的事：
+ * 1. 打开时若表单没有 autoFocus，主动聚焦第一个可操作元素；
+ * 2. 关闭后把焦点还给触发按钮，避免键盘用户丢失位置。
  */
-export function Modal({ open, title, description, onClose, children, footer }: ModalProps) {
+export function Modal({
+  open,
+  title,
+  description,
+  onClose,
+  children,
+  footer,
+  initialFocusRef,
+}: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null)
+  const restoreRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     const element = ref.current
     if (!element) return
-    if (open && !element.open) element.showModal()
-    if (!open && element.open) element.close()
-  }, [open])
+    if (open && !element.open) {
+      restoreRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      element.showModal()
+      const preferred = initialFocusRef?.current
+      if (preferred) {
+        preferred.focus()
+      } else if (!element.contains(document.activeElement)) {
+        getFocusable(element)?.focus()
+      }
+    }
+    if (!open && element.open) {
+      element.close()
+      restoreRef.current?.focus()
+      restoreRef.current = null
+    }
+  }, [open, initialFocusRef])
 
   return (
     <dialog
@@ -79,14 +115,23 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement | null>(null)
+
   return (
     <Modal
       open={open}
       title={title}
       onClose={onCancel}
+      initialFocusRef={cancelRef}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="btn btn-ghost"
+            onClick={onCancel}
+            disabled={busy}
+          >
             {cancelLabel}
           </button>
           <button

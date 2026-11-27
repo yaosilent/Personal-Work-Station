@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppErrorBoundary } from '@/components/layout/AppErrorBoundary'
 import { AppShell } from '@/components/layout/AppShell'
+import { PageErrorBoundary } from '@/components/layout/PageErrorBoundary'
 import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt'
 import { ToastProvider } from '@/components/ui/Toast'
 
@@ -77,11 +78,46 @@ export function App() {
           <AppShell>
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                <Route path="/" element={<TodayPage />} />
-                <Route path="/plan" element={<PlannerPage />} />
-                <Route path="/knowledge" element={<KnowledgePage />} />
-                <Route path="/review" element={<ReviewPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
+                <Route
+                  path="/"
+                  element={
+                    <PageErrorBoundary title="今日页没能读到本地数据">
+                      <TodayPage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="/plan"
+                  element={
+                    <PageErrorBoundary title="计划页没能读到本地数据">
+                      <PlannerPage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="/knowledge"
+                  element={
+                    <PageErrorBoundary title="知识页没能读到本地数据">
+                      <KnowledgePage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="/review"
+                  element={
+                    <PageErrorBoundary title="复习页没能读到本地数据">
+                      <ReviewPage />
+                    </PageErrorBoundary>
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <PageErrorBoundary title="设置页没能读到本地数据">
+                      <SettingsPage />
+                    </PageErrorBoundary>
+                  }
+                />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>

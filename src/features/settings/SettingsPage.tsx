@@ -44,6 +44,7 @@ export function SettingsPage() {
   const { busy: exporting, run: runExport } = useAsyncAction()
   const { busy: restoring, run: runRestore } = useAsyncAction()
   const { busy: resetting, run: runReset } = useAsyncAction()
+  const { busy: savingMinutes, run: runSaveMinutes } = useAsyncAction()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const defaultMinutes = useLiveQuery(() => getDefaultFocusMinutes(), [])
@@ -83,19 +84,20 @@ export function SettingsPage() {
     })
   }, [])
 
-  const saveMinutes = async () => {
-    const parsed = Number(minutes)
-    if (!Number.isFinite(parsed) || parsed < 1 || parsed > MAX_FOCUS_MINUTES) {
-      toast(`专注时长需要在 1–${MAX_FOCUS_MINUTES} 分钟之间`, { tone: 'error' })
-      return
-    }
-    try {
-      await setDefaultFocusMinutes(parsed)
-      toast('默认专注时长已保存')
-    } catch {
-      toast('保存失败，请重试', { tone: 'error' })
-    }
-  }
+  const saveMinutes = () =>
+    runSaveMinutes(async () => {
+      const parsed = Number(minutes)
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > MAX_FOCUS_MINUTES) {
+        toast(`专注时长需要在 1–${MAX_FOCUS_MINUTES} 分钟之间`, { tone: 'error' })
+        return
+      }
+      try {
+        await setDefaultFocusMinutes(parsed)
+        toast('默认专注时长已保存')
+      } catch {
+        toast('保存失败，请重试', { tone: 'error' })
+      }
+    })
 
   const requestPersistence = async () => {
     if (!navigator.storage?.persist) {
@@ -239,8 +241,13 @@ export function SettingsPage() {
                 aria-label="默认专注时长（分钟）"
               />
               <span className="field-hint">分钟</span>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={saveMinutes}>
-                保存
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={saveMinutes}
+                disabled={savingMinutes}
+              >
+                {savingMinutes ? '保存中…' : '保存'}
               </button>
             </div>
           </div>

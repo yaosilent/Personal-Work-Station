@@ -35,14 +35,18 @@ const RESULT_OPTIONS = [
 
 export function ReviewPage() {
   const toast = useToast()
-  const { run: runReview } = useAsyncAction()
+  const { busy: reviewing, run: runReview } = useAsyncAction()
+  const { busy: deleting, run: runDelete } = useAsyncAction()
   const today = todayKey()
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
+  const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
+  const nodes = nodesQuery ?? []
   const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const due = useLiveQuery(() => listDueReviews(today), [today]) ?? []
-  const questions = useLiveQuery(() => listQuestions(), []) ?? []
+  const dueQuery = useLiveQuery(() => listDueReviews(today), [today])
+  const due = dueQuery ?? []
+  const questionsQuery = useLiveQuery(() => listQuestions(), [])
+  const questions = questionsQuery ?? []
   const stats = useLiveQuery(() => getQuestionStats(), [])
 
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]))
@@ -62,14 +66,15 @@ export function ReviewPage() {
       }
     })
 
-  const handleDelete = async (id: string, title: string) => {
-    try {
-      await softDeleteQuestion(id)
-      toast(`已删除错题“${title.slice(0, 16)}${title.length > 16 ? '…' : ''}”`)
-    } catch {
-      toast('删除失败', { tone: 'error' })
-    }
-  }
+  const handleDelete = (id: string, title: string) =>
+    runDelete(async () => {
+      try {
+        await softDeleteQuestion(id)
+        toast(`已删除错题“${title.slice(0, 16)}${title.length > 16 ? '…' : ''}”`)
+      } catch {
+        toast('删除失败', { tone: 'error' })
+      }
+    })
 
   return (
     <>
@@ -123,7 +128,9 @@ export function ReviewPage() {
             <Clock aria-hidden="true" className="push muted" size={18} />
           </div>
 
-          {due.length === 0 ? (
+          {dueQuery === undefined ? (
+            <p className="muted">正在读取本地数据…</p>
+          ) : due.length === 0 ? (
             <EmptyState
               icon={CheckCircle2}
               title="今天没有到期的复习"
@@ -150,6 +157,7 @@ export function ReviewPage() {
                         className="btn btn-sm btn-ghost"
                         title={option.hint}
                         onClick={() => handleReview(item.id, option.value)}
+                        disabled={reviewing}
                       >
                         {option.label}
                       </button>
@@ -173,7 +181,9 @@ export function ReviewPage() {
               <RotateCcw aria-hidden="true" className="push muted" size={16} />
             </div>
 
-            {attention.length === 0 ? (
+            {nodesQuery === undefined ? (
+              <p className="muted">正在读取本地数据…</p>
+            ) : attention.length === 0 ? (
               <p className="field-hint">
                 还没有标记为学习中或待巩固的知识点。学习状态只是自评，真正的掌握需要测试证据。
               </p>
@@ -219,7 +229,9 @@ export function ReviewPage() {
           <ClipboardList aria-hidden="true" className="push muted" size={18} />
         </div>
 
-        {questions.length === 0 ? (
+        {questionsQuery === undefined ? (
+          <p className="muted">正在读取本地数据…</p>
+        ) : questions.length === 0 ? (
           <EmptyState
             icon={ClipboardList}
             title="还没有错题记录"
@@ -277,6 +289,7 @@ export function ReviewPage() {
                       className="icon-btn danger"
                       aria-label="删除错题"
                       onClick={() => void handleDelete(question.id, question.content)}
+                      disabled={deleting}
                     >
                       <Trash2 size={15} />
                     </button>

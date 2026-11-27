@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import {
   EmptyState,
   KnowledgeStatusBadge,
@@ -236,8 +237,12 @@ function TreeRow({
 
 export function KnowledgePage() {
   const toast = useToast()
-  const subjects = useLiveQuery(() => listSubjects(), []) ?? []
-  const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
+  const subjectsQuery = useLiveQuery(() => listSubjects(), [])
+  const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
+  const subjects = subjectsQuery ?? []
+  const nodes = nodesQuery ?? []
+  const loading = subjectsQuery === undefined || nodesQuery === undefined
+  const { busy: deletingNode, run: runNodeDelete } = useAsyncAction()
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -357,16 +362,18 @@ export function KnowledgePage() {
     }
   }
 
-  const confirmNodeDelete = async () => {
+  const confirmNodeDelete = () => {
     if (!nodeToDelete) return
-    try {
-      await softDeleteKnowledgeSubtree(nodeToDelete.id)
-      toast('知识点已归档')
-      setSelectedNodeId(null)
-      setNodeToDelete(null)
-    } catch {
-      toast('归档失败，请重试', { tone: 'error' })
-    }
+    void runNodeDelete(async () => {
+      try {
+        await softDeleteKnowledgeSubtree(nodeToDelete.id)
+        toast('知识点已归档')
+        setSelectedNodeId(null)
+        setNodeToDelete(null)
+      } catch {
+        toast('归档失败，请重试', { tone: 'error' })
+      }
+    })
   }
 
   const confirmSubjectDelete = async () => {
@@ -439,7 +446,11 @@ export function KnowledgePage() {
         </div>
       </header>
 
-      {subjects.length === 0 ? (
+      {loading ? (
+        <section className="card card-pad">
+          <p className="muted">正在读取本地数据…</p>
+        </section>
+      ) : subjects.length === 0 ? (
         <section className="card card-pad">
           <EmptyState
             icon={BookOpen}
@@ -624,6 +635,7 @@ export function KnowledgePage() {
         description={deleteHint}
         confirmLabel="归档"
         danger
+        busy={deletingNode}
         onCancel={() => setNodeToDelete(null)}
         onConfirm={confirmNodeDelete}
       />

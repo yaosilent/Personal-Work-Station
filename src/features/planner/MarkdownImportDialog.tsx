@@ -33,6 +33,7 @@ export function MarkdownImportDialog({ open, onClose, onImported }: MarkdownImpo
   const [titles, setTitles] = useState<Record<string, string>>({})
   const [createMissingSubjects, setCreateMissingSubjects] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [parsing, setParsing] = useState(false)
   const [step, setStep] = useState<'edit' | 'preview'>('edit')
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function MarkdownImportDialog({ open, onClose, onImported }: MarkdownImpo
     setSelected(new Set())
     setTitles({})
     setBusy(false)
+    setParsing(false)
   }, [open])
 
   const selectedCount = selected.size
@@ -58,36 +60,46 @@ export function MarkdownImportDialog({ open, onClose, onImported }: MarkdownImpo
   }
 
   const handleParse = async () => {
+    if (parsing) return
     if (!raw.trim()) {
       toast('先粘贴或选择一个 Markdown 文件', { tone: 'error' })
       return
     }
-    const nextParsed = parseMarkdownPlan(raw, { sourceName })
-    const [tasks, subjects, knowledgeNodes] = await Promise.all([
-      listAllTasks(),
-      listSubjects(),
-      listKnowledgeNodes(),
-    ])
-    const nextResolved = resolveParsedTasks(nextParsed, {
-      existingTasks: tasks.map((task) => ({
-        title: task.title,
-        date: task.date,
-        subjectId: task.subjectId,
-      })),
-      subjects: subjects.map((subject) => ({ id: subject.id, name: subject.name })),
-      knowledgeNodes: knowledgeNodes.map((node) => ({
-        id: node.id,
-        subjectId: node.subjectId,
-        title: node.title,
-      })),
-    })
-    setParsed(nextParsed)
-    setResolved(nextResolved)
-    setSelected(new Set(nextResolved.filter((item) => !item.duplicate).map((item) => item.task.tempId)))
-    setTitles(
-      Object.fromEntries(nextResolved.map((item) => [item.task.tempId, item.task.title])),
-    )
-    setStep('preview')
+    setParsing(true)
+    try {
+      const nextParsed = parseMarkdownPlan(raw, { sourceName })
+      const [tasks, subjects, knowledgeNodes] = await Promise.all([
+        listAllTasks(),
+        listSubjects(),
+        listKnowledgeNodes(),
+      ])
+      const nextResolved = resolveParsedTasks(nextParsed, {
+        existingTasks: tasks.map((task) => ({
+          title: task.title,
+          date: task.date,
+          subjectId: task.subjectId,
+        })),
+        subjects: subjects.map((subject) => ({ id: subject.id, name: subject.name })),
+        knowledgeNodes: knowledgeNodes.map((node) => ({
+          id: node.id,
+          subjectId: node.subjectId,
+          title: node.title,
+        })),
+      })
+      setParsed(nextParsed)
+      setResolved(nextResolved)
+      setSelected(
+        new Set(nextResolved.filter((item) => !item.duplicate).map((item) => item.task.tempId)),
+      )
+      setTitles(
+        Object.fromEntries(nextResolved.map((item) => [item.task.tempId, item.task.title])),
+      )
+      setStep('preview')
+    } catch {
+      toast('解析失败，请检查文件内容', { tone: 'error' })
+    } finally {
+      setParsing(false)
+    }
   }
 
   const handleImport = async () => {
@@ -147,8 +159,14 @@ export function MarkdownImportDialog({ open, onClose, onImported }: MarkdownImpo
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
               取消
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => void handleParse()}>
-              解析并预览
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleParse()}
+              disabled={parsing}
+            >
+              {parsing && <Loader2 className="spin" size={16} aria-hidden="true" />}
+              {parsing ? '解析中…' : '解析并预览'}
             </button>
           </>
         ) : (

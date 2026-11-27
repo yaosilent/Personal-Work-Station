@@ -17,6 +17,7 @@ import {
 import { useToast } from '@/components/ui/Toast'
 import { EmptyState } from '@/components/ui/StatusBadge'
 import { useFocusTimer } from '@/hooks/useFocusTimer'
+import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useTodayKey } from '@/hooks/useNow'
 import { hasAnyData, seedDemoData } from '@/db/repositories/demo'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
@@ -43,6 +44,8 @@ export function TodayPage() {
   const toast = useToast()
   const [composerOpen, setComposerOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const { busy: seeding, run: runSeed } = useAsyncAction()
+  const { busy: dismissingBackup, run: runDismissBackup } = useAsyncAction()
 
   const hasData = useLiveQuery(() => hasAnyData(), [])
   const tasks = useLiveQuery(() => listTasksByDate(today), [today])
@@ -99,23 +102,25 @@ export function TodayPage() {
     }
   }
 
-  const handleDismissBackupReminder = async () => {
-    try {
-      await dismissBackupReminder()
-      toast(`已关闭提醒，${3} 天内不再出现`)
-    } catch {
-      toast('关闭提醒失败，请重试', { tone: 'error' })
-    }
-  }
+  const handleDismissBackupReminder = () =>
+    runDismissBackup(async () => {
+      try {
+        await dismissBackupReminder()
+        toast('已关闭提醒，3 天内不再出现')
+      } catch {
+        toast('关闭提醒失败，请重试', { tone: 'error' })
+      }
+    })
 
-  const handleSeed = async () => {
-    try {
-      await seedDemoData()
-      toast('示例数据已载入，可以随便试试')
-    } catch (error) {
-      toast(error instanceof Error ? error.message : '载入失败', { tone: 'error' })
-    }
-  }
+  const handleSeed = () =>
+    runSeed(async () => {
+      try {
+        await seedDemoData()
+        toast('示例数据已载入，可以随便试试')
+      } catch (error) {
+        toast(error instanceof Error ? error.message : '载入失败', { tone: 'error' })
+      }
+    })
 
   const openNewTask = () => {
     setEditingTask(null)
@@ -135,7 +140,7 @@ export function TodayPage() {
   if (hasData === false) {
     return (
       <>
-        <Welcome onSeed={handleSeed} onNewTask={openNewTask} />
+        <Welcome onSeed={handleSeed} onNewTask={openNewTask} seeding={seeding} />
         <TaskComposer
           open={composerOpen}
           task={editingTask}
@@ -178,6 +183,7 @@ export function TodayPage() {
               className="icon-btn push"
               aria-label="关闭备份提醒"
               onClick={() => void handleDismissBackupReminder()}
+              disabled={dismissingBackup}
             >
               <X />
             </button>
@@ -192,6 +198,7 @@ export function TodayPage() {
               type="button"
               className="btn btn-sm btn-ghost"
               onClick={() => void handleDismissBackupReminder()}
+              disabled={dismissingBackup}
             >
               3 天内不再提醒
             </button>
@@ -370,9 +377,10 @@ export function TodayPage() {
 interface WelcomeProps {
   onSeed: () => void
   onNewTask: () => void
+  seeding: boolean
 }
 
-function Welcome({ onSeed, onNewTask }: WelcomeProps) {
+function Welcome({ onSeed, onNewTask, seeding }: WelcomeProps) {
   return (
     <div className="welcome">
       <section className="card card-pad" style={{ padding: 'clamp(24px, 4vw, 40px)' }}>
@@ -399,9 +407,9 @@ function Welcome({ onSeed, onNewTask }: WelcomeProps) {
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-primary" onClick={onSeed}>
+          <button type="button" className="btn btn-primary" onClick={onSeed} disabled={seeding}>
             <Sparkles aria-hidden="true" />
-            载入示例数据
+            {seeding ? '正在载入…' : '载入示例数据'}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onNewTask}>
             <Plus aria-hidden="true" />

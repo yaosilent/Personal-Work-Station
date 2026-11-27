@@ -20,6 +20,15 @@ export class AppErrorBoundary extends Component<Props, State> {
     console.error('[study-desk] render error', error, info.componentStack)
   }
 
+  private reset = () => {
+    this.setState({ error: null })
+  }
+
+  private goHome = () => {
+    window.location.hash = '#/'
+    this.reset()
+  }
+
   render() {
     if (!this.state.error) return this.props.children
     return (
@@ -30,7 +39,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             页面没能正常显示
           </h1>
           <p className="soft" style={{ marginTop: 10 }}>
-            本地数据没有丢失。可以先刷新页面；如果反复出现，请到“我的”导出数据备份。
+            本地数据没有丢失。可以先重试或回到今日；如果反复出现，请到“我的”导出数据备份。
           </p>
           <pre
             className="mono"
@@ -46,14 +55,14 @@ export class AppErrorBoundary extends Component<Props, State> {
           >
             {this.state.error.message}
           </pre>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ marginTop: 16 }}
-            onClick={() => window.location.reload()}
-          >
-            刷新页面
-          </button>
+          <div className="row" style={{ gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={this.reset}>
+              重试
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={this.goHome}>
+              回到今日
+            </button>
+          </div>
         </div>
       </div>
     )

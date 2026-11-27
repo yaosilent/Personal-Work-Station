@@ -143,7 +143,8 @@
 | status         | `pending`/`done`/`suspended` | 状态     |
 
 索引：`id, targetId, dueDate, status, updatedAt`。
-规则：困难 → 1 天；一般 → `interval × 2`（上限 60）；容易 → `interval × 3`（上限 120）。`done` 当前未使用，复习后仍保持 `pending` 并推进到期日。
+规则：困难 → 1 天；一般 → `interval × 2`（上限 60）；容易 → `interval × 3`（上限 60）。`done` 当前未使用，复习后仍保持 `pending` 并推进到期日。
+每日队列是只读派生视图：按 `dueDate` 排序后最多返回 20 条；`total` 保留真实到期数，不写回任何表。
 
 ### 2.9 ReviewLog 复习记录
 
@@ -189,6 +190,21 @@
   - `sync.baselineDirty`：恢复/示例重置/清空/合并后清理悬空引用等非指针写入置为 `true`，下次导出强制 snapshot；
   - `sync.peers = { [deviceId]: { exportedSeq } }`：按对端记录已导出的本机 seq；
   - `sync.lastMergedSeq = { [deviceId]: seq }`：已应用的对端 seq，用于幂等与缺口检测。
+
+### 2.12 派生统计视图（阶段 4，无新表）
+
+阶段 4 不新增表，也不改已发布 schema；以下均为只读查询：
+
+| 视图                      | 数据来源                                                     | 规则                                                                 |
+| ------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `getKnowledgeEvidence`    | questions(*knowledgeIds) + attempts + reviewItems            | 只算已判定作答；无关联题目或无已判定作答返回 `null`；最近 5 次按时间倒序 |
+| `getTaskCompletionSummary`| tasks(date 区间)                                             | 排除已取消；按任务 date 归属；无任务时 `rate=null`，不显示 0%         |
+| `getAttemptSummary`       | attempts(createdAt 区间) + questions                         | 只算已判定且题目未删除的作答；未判定不计入                           |
+| `getFocusSummary`         | studySessions(completed)                                     | 只算真实会话；按 `segments` 与自然日交集切分，跨午夜不整段计入一天     |
+| `getKnowledgeBreakdown`   | knowledgeNodes                                               | 当前快照，不随 7/30 天区间变化                                        |
+| `listDueReviewQueue`      | reviewItems                                                  | 每日最多 20 条；`total` 为真实到期数                                 |
+
+完成率、专注时长、测试正确率三者互不推导；知识点证据不使用学习时长估算。
 
 ## 3. 关系
 

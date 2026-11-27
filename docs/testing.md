@@ -23,14 +23,14 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-27，阶段 3 后）：
+当前基线（2026-11-27，阶段 4 后）：
 
 ```text
 Test Files  21 passed (21)
-Tests       109 passed (109)
+Tests       115 passed (115)
 typecheck   passed
 lint        0 errors / 0 warnings
-build       passed；入口 JS 278.83 kB (gzip 89.76 kB)，precache 35
+build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precache 35
 ```
 
 > Vitest 在本机默认并发下 jsdom worker 偶发启动超时；`vite.config.ts` 固定 `test.maxWorkers: 2`，代价是单次全量约 130s。
@@ -116,19 +116,24 @@ build       passed；入口 JS 278.83 kB (gzip 89.76 kB)，precache 35
 - 结果与 Node `crypto.createHash('sha256')` 的已知向量一致。
 - 供局域网 HTTP 环境在无 `crypto.subtle` 时校验 SHA-256 包。
 
-### 3.11 `src/db/repositories/questions.test.ts`（4，T-06）
+### 3.11 `src/db/repositories/questions.test.ts`（5，T-06）
 
 - 「一般」：2 → 4 → 8 → 16 → 32 → 60 → 60，`dueDate` 同步推进。
-- 「容易」：4 → 12 → 36 → 108 → 120 → 120。
+- 「容易」：4 → 12 → 36 → 60 → 60 → 60。
 - 「困难」：无论之前间隔多大都回到 1 天。
 - `listDueReviews` 排除软删（suspended）与未来到期项。
+- `listDueReviewQueue` 每日最多 20 条，`total` 保留 21 条真实到期数。
 
-### 3.12 `src/domain/stats.test.ts`（2）+ `src/db/repositories/stats.test.ts`（2，T-07）
+### 3.12 `src/domain/stats.test.ts`（2）+ `src/db/repositories/stats.test.ts`（7，T-07）
 
 - 完成率：无任务返回 `null`；取消任务不计入；done/total 分开返回。
 - 专注时长只累加 completed 会话的 `elapsedSeconds`，running 不计。
 - 正确率只由已判定 Attempt 计算；只有 `isCorrect=null` 时返回 `null`。
 - 修改错题/作答不影响专注时长，反之亦然（互不推导）。
+- 知识点证据：无关联题目或无已判定作答返回 `null`；6 次作答聚合成正确率、次数、关联错题、最近复习与最近 5 次。
+- 统计区间：7 天与 30 天的任务完成率不同；完成率变化不影响专注时长/正确率。
+- 测试正确率只统计区间内已判定作答，未判定与区间外不计。
+- 跨午夜会话在 1 天/2 天窗口中分别切分为 10/20/30 分钟。
 
 ### 3.13 `src/services/backup-reminder.test.ts`（8，S1-02）
 
@@ -190,7 +195,7 @@ build       passed；入口 JS 278.83 kB (gzip 89.76 kB)，precache 35
 | T-03 | 导出 → 恢复 → 逐表 deep equal（含"恢复替换"）      | ✅ studybox.test                 |
 | T-04 | 软删除科目级联知识点并解除任务关联                 | ✅ repositories.test             |
 | T-05 | 软删除父知识点递归处理子树、合并后清理悬空引用     | ✅ repositories.test / sync.test |
-| T-06 | 复习间隔 2/3 倍与 60/120 上限；`listDueReviews` 过滤 suspended/未来 | ✅ questions.test |
+| T-06 | 复习间隔 2/3 倍与 60 天统一上限；每日队列 20 条；`listDueReviews` 过滤 suspended/未来 | ✅ questions.test |
 | T-07 | 统计口径：完成率、专注时长、正确率互不推导；只算 completed | ✅ domain/stats.test + stats.test |
 | T-08 | 合并边界：空包、全冲突、父节点删除后的引用清理 | ✅ sync.test |
 | T-09 | Markdown 同名多义知识点不误连                      | 导入正确性                       |
@@ -210,7 +215,9 @@ build       passed；入口 JS 278.83 kB (gzip 89.76 kB)，precache 35
 - [ ] 专注：开始 → 暂停 → 刷新 → 继续 → 结束；今日统计增加真实分钟。
 - [ ] Markdown 导入：粘贴示例 → 预览 → 取消勾选 → 确认；重复导入被拒。
 - [ ] 知识：新建科目/知识点、移动父节点、删除父节点；任务关联多个知识点。
-- [ ] 复习：记录错题 → 出现在待复习/错题本 → 困难/一般/容易推进日期。
+- [ ] 复习：记录错题 → 出现在待复习/错题本 → 困难/一般/容易推进日期；超过 20 条时出现「明天继续」。
+- [ ] 知识 → 选中知识点：证据面板显示正确率/次数/关联错题/最近复习/最近 5 次；新知识点显示「暂无足够数据」。
+- [ ] 今日 → 统计：切换 7/30 天，四块数字变化；逐个点开能看到任务/会话/作答/知识点来源；科目时间与会话明细一致。
 - [ ] 我的：导出 `.studybox` → 清空 → 导入 → 数据恢复；损坏包被拒且原数据不变。
 - [ ] 我的：导出合并包 → 修改本机一条 → 导入合并 → 冲突项保留本机/采用对方各试一次；再次导入无重复追加。
 - [ ] v3 增量：完成一次快照往返后，手机改一条 → 电脑导入时控制台出现「增量应用 1 条变更」；两设备改不同实体只传变化。

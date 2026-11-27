@@ -5,6 +5,12 @@
 
 <!-- changelog:entries -->
 
+## 2026-11-27
+
+### 17:16 · 修复 PWA 安装入口事件丢失：启动时捕获 beforeinstallprompt，设置页可直接安装；补充安卓/Chrome 安装指引；底栏与侧栏加入 touch-action 并空闲预加载页面 chunk，缓解快速连点切页；新增安装状态测试（9 files/39 tests）
+
+- 分支：`main`
+
 ## 2026-11-26
 
 ### 23:32 · feat: 完成 M6 合并包与 M7 AI 边界，跨午夜精确归账；补仓储/合并/组件测试，共 38 例

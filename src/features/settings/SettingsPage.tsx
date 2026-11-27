@@ -16,6 +16,7 @@ import { AiSettingsCard } from '@/features/settings/AiSettingsCard'
 import { SyncMergeDialog } from '@/features/settings/SyncMergeDialog'
 import { useToast } from '@/components/ui/Toast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
+import { useInstallPrompt } from '@/hooks/useInstallPrompt'
 import { APP_NAME, APP_VERSION, FOCUS_PRESETS, MAX_FOCUS_MINUTES } from '@/config'
 import { db, SCHEMA_VERSION } from '@/db/db'
 import { exportJsonSnapshot } from '@/db/repositories/backup'
@@ -33,11 +34,6 @@ import {
   type StudyBoxBundle,
 } from '@/services/studybox'
 import { formatTime } from '@/utils/date'
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
-}
 
 export function SettingsPage() {
   const toast = useToast()
@@ -61,7 +57,7 @@ export function SettingsPage() {
   const [minutes, setMinutes] = useState('25')
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null)
-  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null)
+  const install = useInstallPrompt()
   const [confirmClear, setConfirmClear] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [pendingRestore, setPendingRestore] = useState<StudyBoxBundle | null>(null)
@@ -79,15 +75,6 @@ export function SettingsPage() {
         setStorage({ usage: estimate.usage, quota: estimate.quota })
       }
     })
-  }, [])
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      event.preventDefault()
-      setInstallEvent(event as BeforeInstallPromptEvent)
-    }
-    window.addEventListener('beforeinstallprompt', handler)
-    return () => window.removeEventListener('beforeinstallprompt', handler)
   }, [])
 
   const saveMinutes = async () => {
@@ -174,15 +161,11 @@ export function SettingsPage() {
     })
 
   const handleInstall = async () => {
-    if (!installEvent) return
-    try {
-      await installEvent.prompt()
-      const choice = await installEvent.userChoice
-      if (choice.outcome === 'accepted') toast('已开始安装')
-      setInstallEvent(null)
-    } catch {
-      toast('安装未完成，可从浏览器菜单手动添加', { tone: 'error' })
-    }
+    const outcome = await install.promptInstall()
+    if (outcome === 'accepted') toast('已开始安装')
+    else if (outcome === 'dismissed') toast('已取消安装')
+    else if (outcome === 'error') toast('安装未完成，可从浏览器菜单手动添加', { tone: 'error' })
+    else toast('当前浏览器没有提供安装入口，请按下方说明操作', { tone: 'error' })
   }
 
   const handleClear = () =>
@@ -440,17 +423,33 @@ export function SettingsPage() {
               <h2 id="install-heading" className="card-title">
                 安装到设备
               </h2>
-              <p className="card-sub">Android Chrome 支持安装为独立窗口。</p>
+              <p className="card-sub">
+                安装后从桌面启动，独立窗口、离线可用。需要 HTTPS 或 localhost。
+              </p>
             </div>
           </div>
-          {installEvent ? (
+          {install.canInstall ? (
             <button type="button" className="btn btn-primary" onClick={handleInstall}>
               安装 {APP_NAME}
             </button>
           ) : (
-            <p className="field-hint">
-              若没有安装按钮：打开浏览器菜单，选择“添加到主屏幕”。iOS 需使用 Safari 的分享菜单。
-            </p>
+            <div className="install-guide">
+              {install.standalone && (
+                <p className="field-hint">当前已经在独立窗口中运行，无需再次安装。</p>
+              )}
+              <p className="field-hint">
+                电脑 Chrome：右上角 ⋮ → “投射、保存和分享” →
+                “安装页面为应用”。地址栏的安装图标可能被浏览器隐藏。
+              </p>
+              <p className="field-hint">
+                安卓：请用 Chrome 打开，⋮ →
+                “安装应用”。夸克等浏览器可能只创建快捷方式，不支持独立安装与离线。
+              </p>
+              <p className="field-hint">
+                用局域网 IP 的 http 地址访问时，浏览器不会提供安装；请用 localhost（ADB 转发）或
+                HTTPS。
+              </p>
+            </div>
           )}
         </section>
 

@@ -5,16 +5,16 @@
 
 ## 1. 先读什么
 
-| 你要做的事 | 必读 |
-| --- | --- |
-| 任何改动 | 本文件 + `docs/engineering-standards.md` |
-| 产品行为/验收 | `docs/requirements.md` |
-| 找活/更新进度 | `docs/tasks.md` |
-| 数据/schema/迁移 | `docs/data-model.md` + `src/db/db.ts` |
-| 架构/分层/ADR | `docs/architecture.md` |
-| 踩坑/兼容 | `docs/pitfalls.md` |
-| 测试 | `docs/testing.md` |
-| 同步/合并 | `docs/sync-design.md` + `src/services/sync.ts` |
+| 你要做的事       | 必读                                           |
+| ---------------- | ---------------------------------------------- |
+| 任何改动         | 本文件 + `docs/engineering-standards.md`       |
+| 产品行为/验收    | `docs/requirements.md`                         |
+| 找活/更新进度    | `docs/tasks.md`                                |
+| 数据/schema/迁移 | `docs/data-model.md` + `src/db/db.ts`          |
+| 架构/分层/ADR    | `docs/architecture.md`                         |
+| 踩坑/兼容        | `docs/pitfalls.md`                             |
+| 测试             | `docs/testing.md`                              |
+| 同步/合并        | `docs/sync-design.md` + `src/services/sync.ts` |
 
 ## 2. 常用命令
 
@@ -70,12 +70,12 @@ npm run log -- "一句话说明本次迭代"
 - 图标按钮要有 `aria-label`；弹窗用 `Modal`；危险操作 `ConfirmDialog`。
 - 日期用 `utils/date.ts`；不要 `new Date('YYYY-MM-DD')`。
 
-## 6. 当前状态（2026-11-26）
+## 6. 当前状态（2026-11-27）
 
 - MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox` → 合并包。
-- 验证：typecheck ✅、lint 0 error/26 warning、test 38 passed（8 files）、build ✅。
-- 已做：真机清单、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git 首次提交。
-- 未做：真机实测、changeLog 增量同步、AI 生成能力接入主流程。
+- 验证：typecheck ✅、lint 0 error/26 warning、test 39 passed（9 files）、build ✅。
+- 已做：真机清单、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git 首次提交、安装入口修复。
+- 未做：真机实测、changeLog 增量同步、AI 生成能力接入主流程；快速连点切页已缓解，待真机复核。
 - 已知限制见 `docs/pitfalls.md`；不要把它们悄悄「修」成假象。
 
 ## 7. 禁止的「聪明」做法
@@ -101,15 +101,19 @@ npm run log -- "一句话说明本次迭代"
 
 ```markdown
 ## 本次完成
+
 - ...
 
 ## 验证
+
 - npm run typecheck / lint / test / build：...
 - 手工：390px / 桌面 / 离线 / 边界
 
 ## 未完成 / 已知限制
+
 - ...
 
 ## 文档
+
 - docs/tasks.md、CHANGELOG.md、docs/pitfalls.md 已更新
 ```

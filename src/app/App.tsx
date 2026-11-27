@@ -4,24 +4,49 @@ import { AppErrorBoundary } from '@/components/layout/AppErrorBoundary'
 import { AppShell } from '@/components/layout/AppShell'
 import { ToastProvider } from '@/components/ui/Toast'
 
-const TodayPage = lazy(() =>
-  import('@/features/today/TodayPage').then((module) => ({ default: module.TodayPage })),
-)
-const PlannerPage = lazy(() =>
-  import('@/features/planner/PlannerPage').then((module) => ({ default: module.PlannerPage })),
-)
-const KnowledgePage = lazy(() =>
-  import('@/features/knowledge/KnowledgePage').then((module) => ({ default: module.KnowledgePage })),
-)
-const ReviewPage = lazy(() =>
-  import('@/features/review/ReviewPage').then((module) => ({ default: module.ReviewPage })),
-)
-const SettingsPage = lazy(() =>
-  import('@/features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
-)
-const NotFoundPage = lazy(() =>
-  import('@/pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage })),
-)
+const loadTodayPage = () =>
+  import('@/features/today/TodayPage').then((module) => ({ default: module.TodayPage }))
+const loadPlannerPage = () =>
+  import('@/features/planner/PlannerPage').then((module) => ({ default: module.PlannerPage }))
+const loadKnowledgePage = () =>
+  import('@/features/knowledge/KnowledgePage').then((module) => ({ default: module.KnowledgePage }))
+const loadReviewPage = () =>
+  import('@/features/review/ReviewPage').then((module) => ({ default: module.ReviewPage }))
+const loadSettingsPage = () =>
+  import('@/features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage }))
+const loadNotFoundPage = () =>
+  import('@/pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage }))
+
+const TodayPage = lazy(loadTodayPage)
+const PlannerPage = lazy(loadPlannerPage)
+const KnowledgePage = lazy(loadKnowledgePage)
+const ReviewPage = lazy(loadReviewPage)
+const SettingsPage = lazy(loadSettingsPage)
+const NotFoundPage = lazy(loadNotFoundPage)
+
+const ROUTE_LOADERS = [
+  loadTodayPage,
+  loadPlannerPage,
+  loadKnowledgePage,
+  loadReviewPage,
+  loadSettingsPage,
+  loadNotFoundPage,
+]
+
+function RoutePreloader() {
+  useEffect(() => {
+    const preload = () => {
+      void Promise.all(ROUTE_LOADERS.map((load) => load()))
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload, { timeout: 2500 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(preload, 1200)
+    return () => window.clearTimeout(id)
+  }, [])
+  return null
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -46,6 +71,7 @@ export function App() {
       <ToastProvider>
         <HashRouter>
           <ScrollToTop />
+          <RoutePreloader />
           <AppShell>
             <Suspense fallback={<RouteFallback />}>
               <Routes>

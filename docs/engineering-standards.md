@@ -5,20 +5,20 @@
 
 ## 1. 技术栈（锁定）
 
-| 层 | 选型 | 说明 |
-| --- | --- | --- |
-| 构建 | Vite 8 + TypeScript 7 | `tsc -b` 做类型检查，`vite build` 产出 |
-| UI | React 19 + React Router 7 | **HashRouter**，静态托管无需重写规则 |
-| 样式 | 原生 CSS + 设计令牌 | `src/styles/tokens.css`，语义类名；不引 Tailwind/CSS-in-JS/UI 组件库 |
-| 数据 | IndexedDB + Dexie 4 | `src/db/db.ts` 唯一 schema；`dexie-react-hooks` 订阅 |
-| 校验 | Zod 4 | 表单与导入边界统一走 `src/db/validation.ts` |
-| 日期 | date-fns + 本地日期工具 | 业务日期用 `YYYY-MM-DD` 字符串，时间戳用毫秒 |
-| 压缩 | fflate | `.studybox` ZIP 与合并包，无 Node 依赖 |
-| AI | fetch + Zod | Mock / OpenAI 兼容 BYOK；不引 SDK，密钥只存 sessionStorage |
-| PWA | vite-plugin-pwa / Workbox | 只在生产构建启用 SW |
-| 图标 | lucide-react | 不手写重复 SVG |
-| 测试 | Vitest + Testing Library + fake-indexeddb | 纯函数与数据层优先 |
-| 质量 | oxlint + Prettier | 0 error 为通过线 |
+| 层   | 选型                                      | 说明                                                                 |
+| ---- | ----------------------------------------- | -------------------------------------------------------------------- |
+| 构建 | Vite 8 + TypeScript 7                     | `tsc -b` 做类型检查，`vite build` 产出                               |
+| UI   | React 19 + React Router 7                 | **HashRouter**，静态托管无需重写规则                                 |
+| 样式 | 原生 CSS + 设计令牌                       | `src/styles/tokens.css`，语义类名；不引 Tailwind/CSS-in-JS/UI 组件库 |
+| 数据 | IndexedDB + Dexie 4                       | `src/db/db.ts` 唯一 schema；`dexie-react-hooks` 订阅                 |
+| 校验 | Zod 4                                     | 表单与导入边界统一走 `src/db/validation.ts`                          |
+| 日期 | date-fns + 本地日期工具                   | 业务日期用 `YYYY-MM-DD` 字符串，时间戳用毫秒                         |
+| 压缩 | fflate                                    | `.studybox` ZIP 与合并包，无 Node 依赖                               |
+| AI   | fetch + Zod                               | Mock / OpenAI 兼容 BYOK；不引 SDK，密钥只存 sessionStorage           |
+| PWA  | vite-plugin-pwa / Workbox                 | 只在生产构建启用 SW                                                  |
+| 图标 | lucide-react                              | 不手写重复 SVG                                                       |
+| 测试 | Vitest + Testing Library + fake-indexeddb | 纯函数与数据层优先                                                   |
+| 质量 | oxlint + Prettier                         | 0 error 为通过线                                                     |
 
 禁止引入：Node 后端、PostgreSQL/MySQL、Redis、消息队列、微服务、大型全局状态库（Redux/MobX）、重型 UI 框架、需要服务端渲染的方案。
 

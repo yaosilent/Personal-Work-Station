@@ -5,13 +5,13 @@
 
 ## 1. 测试分层
 
-| 层 | 工具 | 覆盖对象 | 现状 |
-| --- | --- | --- | --- |
-| 纯函数单测 | Vitest | 计时推导、Markdown 解析、去重 | 已覆盖 |
-| 服务/数据层 | Vitest + fake-indexeddb | 导入事务、备份校验与恢复 | 已覆盖基础 |
-| 组件测试 | Testing Library | 表单校验、列表交互、空状态 | 已覆盖 TaskItem 基础交互 |
-| 端到端 | Playwright（待引入） | 完整验收日、离线、移动视口 | 用无头 Chrome 手工替代 |
-| 真机 | Android Chrome / HarmonyOS 浏览器 | 触控、安装、锁屏计时 | 未执行 |
+| 层          | 工具                              | 覆盖对象                      | 现状                     |
+| ----------- | --------------------------------- | ----------------------------- | ------------------------ |
+| 纯函数单测  | Vitest                            | 计时推导、Markdown 解析、去重 | 已覆盖                   |
+| 服务/数据层 | Vitest + fake-indexeddb           | 导入事务、备份校验与恢复      | 已覆盖基础               |
+| 组件测试    | Testing Library                   | 表单校验、列表交互、空状态    | 已覆盖 TaskItem 基础交互 |
+| 端到端      | Playwright（待引入）              | 完整验收日、离线、移动视口    | 用无头 Chrome 手工替代   |
+| 真机        | Android Chrome / HarmonyOS 浏览器 | 触控、安装、锁屏计时          | 未执行                   |
 
 ## 2. 运行方式
 
@@ -23,14 +23,14 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-26 23:33）：
+当前基线（2026-11-27 17:20）：
 
 ```text
-Test Files  8 passed (8)
-Tests       38 passed (38)
+Test Files  9 passed (9)
+Tests       39 passed (39)
 typecheck   passed
 lint        0 errors / 26 warnings
-build       passed；入口 JS 274.15 kB (gzip 88.28 kB)，precache 31
+build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 ```
 
 ## 3. 已覆盖用例
@@ -96,20 +96,27 @@ build       passed；入口 JS 274.15 kB (gzip 88.28 kB)，precache 31
 - 勾选/编辑/删除回调。
 - 完成状态 `aria-checked` 与 `.done` 样式。
 
+### 3.9 `src/services/install-prompt.test.ts`（1）
+
+- 模拟 `beforeinstallprompt` 在设置页懒加载之前触发。
+- 应用入口的全局监听仍能拿到事件，`canInstall` 变为 true。
+- 调用 `promptInstall()` 返回 `accepted`，事件消费后状态复位。
+
 ## 4. 测试补齐清单（按优先级）
 
-| ID | 用例 | 价值 |
-| --- | --- | --- |
-| T-01 | 暂停 → 刷新 → 恢复 → 结束，`elapsedSeconds` 正确 | ✅ sessions.test |
-| T-02 | 第二个 `startFocusSession` 被拒绝 | ✅ sessions.test |
-| T-03 | 导出 → 恢复 → 逐表 deep equal（含"恢复替换"） | ✅ studybox.test |
-| T-04 | 软删除科目级联知识点并解除任务关联 | ✅ repositories.test |
-| T-05 | 软删除父知识点递归处理子树、合并后清理悬空引用 | ✅ repositories.test / sync.test |
-| T-06 | `listDueReviews` 过滤 suspended/未来日期 | 复习队列 |
-| T-07 | `recordReview` 间隔上限（60/120 天） | 业务规则 |
-| T-08 | 统计只算 completed 会话，不含 running | 统计诚实 |
-| T-09 | Markdown 同名多义知识点不误连 | 导入正确性 |
-| T-10 | 移动端任务完成/删除/撤销组件行为 | ✅ TaskItem.test |
+| ID   | 用例                                               | 价值                             |
+| ---- | -------------------------------------------------- | -------------------------------- |
+| T-01 | 暂停 → 刷新 → 恢复 → 结束，`elapsedSeconds` 正确   | ✅ sessions.test                 |
+| T-02 | 第二个 `startFocusSession` 被拒绝                  | ✅ sessions.test                 |
+| T-03 | 导出 → 恢复 → 逐表 deep equal（含"恢复替换"）      | ✅ studybox.test                 |
+| T-04 | 软删除科目级联知识点并解除任务关联                 | ✅ repositories.test             |
+| T-05 | 软删除父知识点递归处理子树、合并后清理悬空引用     | ✅ repositories.test / sync.test |
+| T-06 | `listDueReviews` 过滤 suspended/未来日期           | 复习队列                         |
+| T-07 | `recordReview` 间隔上限（60/120 天）               | 业务规则                         |
+| T-08 | 统计只算 completed 会话，不含 running              | 统计诚实                         |
+| T-09 | Markdown 同名多义知识点不误连                      | 导入正确性                       |
+| T-10 | 移动端任务完成/删除/撤销组件行为                   | ✅ TaskItem.test                 |
+| T-11 | `beforeinstallprompt` 在设置页懒加载前触发仍被捕获 | ✅ install-prompt.test           |
 
 ## 5. 手工验收清单
 
@@ -125,12 +132,16 @@ build       passed；入口 JS 274.15 kB (gzip 88.28 kB)，precache 31
 - [ ] 我的：导出 `.studybox` → 清空 → 导入 → 数据恢复；损坏包被拒且原数据不变。
 - [ ] 我的：导出合并包 → 修改本机一条 → 导入合并 → 冲突项保留本机/采用对方各试一次；再次导入无重复追加。
 - [ ] 我的：AI 选 Mock → 测试连接返回 Mock 文本；保存配置后刷新页面，Key 为空（sessionStorage 随标签页）。
+- [ ] 我的 → 安装到设备：Chrome 菜单能安装（或显示正确指引）；安装后独立窗口打开。
+- [ ] 快速连点侧栏五项 10 次，最终页面与高亮一致，不出现“卡住不动”。
 
 ### 5.2 手机（320/360/390/430，触控）
 
 - [ ] 底部导航不遮挡内容；safe-area 生效。
 - [ ] 无横向滚动；长标题换行；按钮/勾选框/图标按钮命中区 >=44px。
 - [ ] 任务勾选、删除、撤销可单手完成。
+- [ ] 快速连点底栏五项 10 次，最终页面与高亮一致；不触发双击缩放。
+- [ ] Chrome 菜单可安装；夸克只作快捷方式时，应用内说明能解释差异。
 - [ ] 计时开始后锁屏 1 分钟，回来时间仍前进；锁屏超过目标时长后回到页面会自动结算一次。
 - [ ] 导入文件选择器可用；预览列表可滚动。
 - [ ] toast 不遮挡主要操作（当前可能遮挡最后一行，见 pitfalls F-02）。

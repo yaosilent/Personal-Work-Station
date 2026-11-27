@@ -24,17 +24,17 @@ features/* ──调用──► services/*（跨仓储流程）
 
 ## 2. 运行时组成
 
-| 层 | 位置 | 职责 |
-| --- | --- | --- |
-| 应用壳 | `src/app/App.tsx`、`src/components/layout/` | HashRouter、五页导航、错误边界、离线横幅 |
-| 页面 | `src/features/*/` | 组合查询、交互、局部状态；不写 Dexie 查询细节 |
-| 通用 UI | `src/components/ui/` | Toast、Modal、ConfirmDialog、状态徽章、空状态 |
-| Hooks | `src/hooks/` | 计时状态、当前时间、异步动作、在线状态 |
-| 服务 | `src/services/` | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI provider |
-| 领域纯函数 | `src/domain/` | 计时推导，不依赖 React/DOM |
-| 仓储 | `src/db/repositories/` | CRUD、事务、软删除、统计查询 |
-| Schema | `src/db/db.ts` | 表、索引、版本与迁移 |
-| 校验 | `src/db/validation.ts` | Zod 表单/导入 schema |
+| 层         | 位置                                        | 职责                                                                       |
+| ---------- | ------------------------------------------- | -------------------------------------------------------------------------- |
+| 应用壳     | `src/app/App.tsx`、`src/components/layout/` | HashRouter、五页导航、错误边界、离线横幅                                   |
+| 页面       | `src/features/*/`                           | 组合查询、交互、局部状态；不写 Dexie 查询细节                              |
+| 通用 UI    | `src/components/ui/`                        | Toast、Modal、ConfirmDialog、状态徽章、空状态                              |
+| Hooks      | `src/hooks/`                                | 计时状态、当前时间、异步动作、在线状态                                     |
+| 服务       | `src/services/`                             | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI provider |
+| 领域纯函数 | `src/domain/`                               | 计时推导，不依赖 React/DOM                                                 |
+| 仓储       | `src/db/repositories/`                      | CRUD、事务、软删除、统计查询                                               |
+| Schema     | `src/db/db.ts`                              | 表、索引、版本与迁移                                                       |
+| 校验       | `src/db/validation.ts`                      | Zod 表单/导入 schema                                                       |
 
 ## 3. 关键数据流
 
@@ -140,14 +140,14 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 
 ## 5. 路由
 
-| 路径 | 页面 | 说明 |
-| --- | --- | --- |
-| `/` | TodayPage | 今日工作台 |
-| `/plan` | PlannerPage | 日视图、任务、Markdown 导入、待重新安排 |
-| `/knowledge` | KnowledgePage | 科目/知识树、详情、任务关联 |
-| `/review` | ReviewPage | 待复习、错题本、记录错题 |
-| `/settings` | SettingsPage | 偏好、AI、备份/恢复、合并、存储、危险操作 |
-| `*` | NotFoundPage | 404 回首页 |
+| 路径         | 页面          | 说明                                      |
+| ------------ | ------------- | ----------------------------------------- |
+| `/`          | TodayPage     | 今日工作台                                |
+| `/plan`      | PlannerPage   | 日视图、任务、Markdown 导入、待重新安排   |
+| `/knowledge` | KnowledgePage | 科目/知识树、详情、任务关联               |
+| `/review`    | ReviewPage    | 待复习、错题本、记录错题                  |
+| `/settings`  | SettingsPage  | 偏好、AI、备份/恢复、合并、存储、危险操作 |
+| `*`          | NotFoundPage  | 404 回首页                                |
 
 ## 6. 状态管理
 

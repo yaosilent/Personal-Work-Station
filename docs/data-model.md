@@ -15,132 +15,132 @@
 
 ### 2.1 Subject 科目
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| name | string | 1–30 字，唯一性由业务校验（当前仅提示） |
-| color | string | `#RRGGBB`，仅视觉区分 |
-| description | string | ≤200 |
-| order | number | 展示顺序 |
-| createdAt/updatedAt/deletedAt | number/null | 通用 |
+| 字段                          | 类型        | 说明                                    |
+| ----------------------------- | ----------- | --------------------------------------- |
+| id                            | string      | 主键                                    |
+| name                          | string      | 1–30 字，唯一性由业务校验（当前仅提示） |
+| color                         | string      | `#RRGGBB`，仅视觉区分                   |
+| description                   | string      | ≤200                                    |
+| order                         | number      | 展示顺序                                |
+| createdAt/updatedAt/deletedAt | number/null | 通用                                    |
 
 索引：`id, name, order, updatedAt, deletedAt`。
 
 ### 2.2 KnowledgeNode 知识点
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| subjectId | string | 所属科目 |
-| parentId | string \| null | 父知识点；null 为顶层 |
-| title | string | ≤80 |
-| summary | string | 简介 |
-| goal | string | 学习目标 |
-| tags | string[] | ≤12 |
-| status | `not_started`/`learning`/`consolidating`/`mastered` | 学习状态 |
-| notes | string | 笔记 |
-| order | number | 同级排序 |
+| 字段      | 类型                                                | 说明                  |
+| --------- | --------------------------------------------------- | --------------------- |
+| id        | string                                              | 主键                  |
+| subjectId | string                                              | 所属科目              |
+| parentId  | string \| null                                      | 父知识点；null 为顶层 |
+| title     | string                                              | ≤80                   |
+| summary   | string                                              | 简介                  |
+| goal      | string                                              | 学习目标              |
+| tags      | string[]                                            | ≤12                   |
+| status    | `not_started`/`learning`/`consolidating`/`mastered` | 学习状态              |
+| notes     | string                                              | 笔记                  |
+| order     | number                                              | 同级排序              |
 
 索引：`id, subjectId, parentId, order, updatedAt, deletedAt`。
 删除策略：删除父节点时递归软删除整棵子树（当前实现）；不做物理删除，避免任务/错题悬空引用。
 
 ### 2.3 Task 任务
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| title | string | ≤120 |
-| description | string | ≤2000 |
-| subjectId | string \| null | 可无科目 |
-| date | `YYYY-MM-DD` \| null | null 表示未安排 |
-| startTime | `HH:mm` \| null | 开始时间 |
-| estimatedMinutes | number \| null | 1–1440 |
-| priority | `low`/`medium`/`high` | 默认 medium |
-| status | `todo`/`doing`/`done`/`cancelled` | 状态 |
-| source | `manual`/`markdown`/`ai` | 来源 |
-| knowledgeIds | string[] | 多对多；Dexie multiEntry 索引 |
-| completedAt | number \| null | 完成时间 |
-| completionNote | string | 完成备注 |
+| 字段             | 类型                              | 说明                          |
+| ---------------- | --------------------------------- | ----------------------------- |
+| id               | string                            | 主键                          |
+| title            | string                            | ≤120                          |
+| description      | string                            | ≤2000                         |
+| subjectId        | string \| null                    | 可无科目                      |
+| date             | `YYYY-MM-DD` \| null              | null 表示未安排               |
+| startTime        | `HH:mm` \| null                   | 开始时间                      |
+| estimatedMinutes | number \| null                    | 1–1440                        |
+| priority         | `low`/`medium`/`high`             | 默认 medium                   |
+| status           | `todo`/`doing`/`done`/`cancelled` | 状态                          |
+| source           | `manual`/`markdown`/`ai`          | 来源                          |
+| knowledgeIds     | string[]                          | 多对多；Dexie multiEntry 索引 |
+| completedAt      | number \| null                    | 完成时间                      |
+| completionNote   | string                            | 完成备注                      |
 
 索引：`id, date, status, subjectId, priority, updatedAt, deletedAt, *knowledgeIds`。
 规则：完成不等于提升掌握度；未完成过期任务不自动顺延。
 
 ### 2.4 Plan Markdown 导入快照
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| title | string | 计划标题 |
-| sourceName | string | 文件名 |
-| rawText | string | 原始 Markdown（不可变） |
-| importedAt | number | 导入时间 |
-| taskIds | string[] | 本次生成的任务 |
+| 字段       | 类型     | 说明                    |
+| ---------- | -------- | ----------------------- |
+| id         | string   | 主键                    |
+| title      | string   | 计划标题                |
+| sourceName | string   | 文件名                  |
+| rawText    | string   | 原始 Markdown（不可变） |
+| importedAt | number   | 导入时间                |
+| taskIds    | string[] | 本次生成的任务          |
 
 索引：`id, importedAt, createdAt`。用于回溯与未来重新导入；当前 UI 只写不展示。
 
 ### 2.5 StudySession 专注会话
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| taskId | string \| null | 关联任务 |
-| subjectId | string \| null | 冗余，便于统计 |
-| knowledgeIds | string[] | 冗余，便于统计 |
-| status | `running`/`paused`/`completed`/`abandoned` | 状态 |
-| targetSeconds | number | 目标时长 |
-| accumulatedSeconds | number | 已结算秒数（不含当前运行区间） |
-| startedAt | number | 首次开始 |
-| lastResumedAt | number \| null | 最近恢复时间 |
-| pausedAt | number \| null | 最近暂停时间 |
-| endedAt | number \| null | 结束时间 |
-| elapsedSeconds | number | 结束时的实际秒数 |
-| segments | `{start,end}[]`（可选） | 每次运行区间，用于跨午夜按自然日切分；旧记录可缺省 |
-| note | string | 备注 |
+| 字段               | 类型                                       | 说明                                               |
+| ------------------ | ------------------------------------------ | -------------------------------------------------- |
+| id                 | string                                     | 主键                                               |
+| taskId             | string \| null                             | 关联任务                                           |
+| subjectId          | string \| null                             | 冗余，便于统计                                     |
+| knowledgeIds       | string[]                                   | 冗余，便于统计                                     |
+| status             | `running`/`paused`/`completed`/`abandoned` | 状态                                               |
+| targetSeconds      | number                                     | 目标时长                                           |
+| accumulatedSeconds | number                                     | 已结算秒数（不含当前运行区间）                     |
+| startedAt          | number                                     | 首次开始                                           |
+| lastResumedAt      | number \| null                             | 最近恢复时间                                       |
+| pausedAt           | number \| null                             | 最近暂停时间                                       |
+| endedAt            | number \| null                             | 结束时间                                           |
+| elapsedSeconds     | number                                     | 结束时的实际秒数                                   |
+| segments           | `{start,end}[]`（可选）                    | 每次运行区间，用于跨午夜按自然日切分；旧记录可缺省 |
+| note               | string                                     | 备注                                               |
 
 索引：`id, taskId, status, startedAt, endedAt, updatedAt, deletedAt`。
 不变量：同一时刻最多一个 `running`/`paused` 会话；`elapsedSeconds` 只能由时间戳推导后写入；`segments` 只追加已结束的运行区间，暂停/结束时关闭当前区间。
 
 ### 2.6 Question 题目/错题
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| subjectId | string \| null | 科目 |
-| knowledgeIds | string[] | 关联知识点 |
-| content | string | 题干 |
-| userAnswer | string | 我的答案 |
-| correctAnswer | string | 正确答案 |
-| explanation | string | 解析/错因 |
-| errorType | 6 类枚举 | 概念/原理/实现/审题/计算/其他 |
-| source | string | 来源（手动/试卷等） |
-| imageIds | string[] | 预留图片 |
+| 字段          | 类型           | 说明                          |
+| ------------- | -------------- | ----------------------------- |
+| id            | string         | 主键                          |
+| subjectId     | string \| null | 科目                          |
+| knowledgeIds  | string[]       | 关联知识点                    |
+| content       | string         | 题干                          |
+| userAnswer    | string         | 我的答案                      |
+| correctAnswer | string         | 正确答案                      |
+| explanation   | string         | 解析/错因                     |
+| errorType     | 6 类枚举       | 概念/原理/实现/审题/计算/其他 |
+| source        | string         | 来源（手动/试卷等）           |
+| imageIds      | string[]       | 预留图片                      |
 
 索引：`id, subjectId, createdAt, updatedAt, deletedAt, *knowledgeIds`。
 
 ### 2.7 Attempt 作答
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| questionId | string | 所属题目 |
-| answer | string | 本次作答 |
-| isCorrect | boolean \| null | null 表示未判定 |
-| durationSeconds | number \| null | 用时 |
-| createdAt | number | 作答时间 |
+| 字段            | 类型            | 说明            |
+| --------------- | --------------- | --------------- |
+| id              | string          | 主键            |
+| questionId      | string          | 所属题目        |
+| answer          | string          | 本次作答        |
+| isCorrect       | boolean \| null | null 表示未判定 |
+| durationSeconds | number \| null  | 用时            |
+| createdAt       | number          | 作答时间        |
 
 索引：`id, questionId, createdAt`。只追加，不覆盖；`createQuestion` 会写入一条 `isCorrect:false` 的首答记录。
 
 ### 2.8 ReviewItem 复习项
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| id | string | 主键 |
-| targetType | `knowledge`/`question` | 复习对象 |
-| targetId | string | 对象 ID |
-| dueDate | `YYYY-MM-DD` | 到期日 |
-| intervalDays | number | 当前间隔 |
-| lastReviewedAt | number \| null | 最近复习 |
-| status | `pending`/`done`/`suspended` | 状态 |
+| 字段           | 类型                         | 说明     |
+| -------------- | ---------------------------- | -------- |
+| id             | string                       | 主键     |
+| targetType     | `knowledge`/`question`       | 复习对象 |
+| targetId       | string                       | 对象 ID  |
+| dueDate        | `YYYY-MM-DD`                 | 到期日   |
+| intervalDays   | number                       | 当前间隔 |
+| lastReviewedAt | number \| null               | 最近复习 |
+| status         | `pending`/`done`/`suspended` | 状态     |
 
 索引：`id, targetId, dueDate, status, updatedAt`。
 规则：困难 → 1 天；一般 → `interval × 2`（上限 60）；容易 → `interval × 3`（上限 120）。`done` 当前未使用，复习后仍保持 `pending` 并推进到期日。
@@ -151,13 +151,13 @@
 
 ### 2.10 其他表
 
-| 表 | 字段 | 状态 |
-| --- | --- | --- |
-| Material | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入 |
-| InboxItem | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入 |
-| SettingRecord | `key,value,updatedAt` | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key） |
-| MetaRecord | `key,value,updatedAt` | 已用：`deviceId`、`sync.lastMergedAt/Device/Checksum` |
-| ChangeLogEntry | `entity,entityId,action,changedAt,deviceId,schemaVersion` | 预留，当前未写入；changeLog 增量同步用 |
+| 表             | 字段                                                        | 状态                                                                    |
+| -------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Material       | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入                                                         |
+| InboxItem      | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入                                                         |
+| SettingRecord  | `key,value,updatedAt`                                       | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key） |
+| MetaRecord     | `key,value,updatedAt`                                       | 已用：`deviceId`、`sync.lastMergedAt/Device/Checksum`                   |
+| ChangeLogEntry | `entity,entityId,action,changedAt,deviceId,schemaVersion`   | 预留，当前未写入；changeLog 增量同步用                                  |
 
 ## 3. 关系
 
@@ -177,21 +177,21 @@ Plan 1 ── N Task（taskIds 快照）
 
 ## 4. 索引与查询
 
-| 查询 | 实现 |
-| --- | --- |
-| 今日任务 | `tasks.where('date').equals(today)` + 过滤软删/取消 |
-| 待重新安排 | `tasks.where('date').below(today)` + 过滤 done/cancelled |
-| 待复习 | `reviewItems.orderBy('dueDate')` + `dueDate <= today` + pending |
-| 今日会话 | `studySessions.where('startedAt').between(...)` 后按 `endedAt` 过滤 |
-| 知识点任务数 | `tasks.where('knowledgeIds').equals(id)`（multiEntry） |
-| 科目时间分配 | 近 7 天 completed sessions，按 `subjectId` 聚合 |
+| 查询         | 实现                                                                |
+| ------------ | ------------------------------------------------------------------- |
+| 今日任务     | `tasks.where('date').equals(today)` + 过滤软删/取消                 |
+| 待重新安排   | `tasks.where('date').below(today)` + 过滤 done/cancelled            |
+| 待复习       | `reviewItems.orderBy('dueDate')` + `dueDate <= today` + pending     |
+| 今日会话     | `studySessions.where('startedAt').between(...)` 后按 `endedAt` 过滤 |
+| 知识点任务数 | `tasks.where('knowledgeIds').equals(id)`（multiEntry）              |
+| 科目时间分配 | 近 7 天 completed sessions，按 `subjectId` 聚合                     |
 
 ## 5. 迁移历史
 
-| schema | 变更 | 数据变换 |
-| --- | --- | --- |
-| v1 | 13 张表：subjects/knowledgeNodes/tasks/studySessions/questions/attempts/reviewItems/reviewLogs/materials/inboxItems/settings/syncMeta/changeLog | 初始 |
-| v2 | 新增 `plans`（`id, importedAt, createdAt`） | 无；不清库 |
+| schema | 变更                                                                                                                                            | 数据变换   |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| v1     | 13 张表：subjects/knowledgeNodes/tasks/studySessions/questions/attempts/reviewItems/reviewLogs/materials/inboxItems/settings/syncMeta/changeLog | 初始       |
+| v2     | 新增 `plans`（`id, importedAt, createdAt`）                                                                                                     | 无；不清库 |
 
 迁移规则：
 

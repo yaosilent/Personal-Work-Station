@@ -40,6 +40,14 @@ npm run log -- "完成 xxx"   # 向 CHANGELOG 追加一条迭代记录
 
 首次打开是空状态，可点「载入示例数据」体验完整闭环；示例数据只允许在空库时载入，之后可在「我的 → 危险操作」清空。
 
+### 安装为 PWA
+
+安装只会在**安全上下文**出现：`https://` 或 `http://localhost`。用 `http://192.168.x.x` 这类局域网 IP 打开时，浏览器不会提供安装，也不会启用 Service Worker。
+
+- **电脑 Chrome**：地址栏的安装图标可能被浏览器隐藏。点右上角 `⋮` → “投射、保存和分享” → “安装页面为应用”。应用内「我的 → 安装到设备」在浏览器允许时会出现安装按钮。
+- **安卓**：用 Chrome 打开，`⋮` → “安装应用”。夸克等浏览器可能只创建桌面快捷方式，不支持独立安装与离线。
+- **安卓 + 本机 localhost**：`adb reverse tcp:4173 tcp:4173` 后，手机 Chrome 打开 `http://localhost:4173`，即可安装与离线。
+
 ## 技术栈
 
 React 19 · TypeScript 7 · Vite 8 · React Router 7（HashRouter）· Dexie 4 / IndexedDB · Zod 4 · date-fns · fflate · vite-plugin-pwa · Vitest + Testing Library · oxlint + Prettier。样式为原生 CSS 设计令牌 + 语义类名，不引入 UI 框架。
@@ -82,14 +90,14 @@ scripts/          图标生成、CHANGELOG 追加
 
 ## 文档索引
 
-| 文档 | 内容 |
-| --- | --- |
-| [docs/requirements.md](docs/requirements.md) | 总需求、目标、范围、验收标准 |
-| [docs/engineering-standards.md](docs/engineering-standards.md) | 技术栈、编码规范、约束、禁做事项 |
-| [docs/tasks.md](docs/tasks.md) | 任务清单、进度、优先级 |
-| [CHANGELOG.md](CHANGELOG.md) | 变更记录（每次迭代追加） |
-| [docs/pitfalls.md](docs/pitfalls.md) | 已知坑、workaround、待重构点 |
-| [docs/architecture.md](docs/architecture.md) | 分层、关键决策、目录职责 |
-| [docs/data-model.md](docs/data-model.md) | 实体、索引、迁移规则 |
-| [docs/testing.md](docs/testing.md) | 测试策略、用例与手工验收 |
-| [AGENTS.md](AGENTS.md) | AI/人类协作者的操作约束与完成定义 |
+| 文档                                                           | 内容                              |
+| -------------------------------------------------------------- | --------------------------------- |
+| [docs/requirements.md](docs/requirements.md)                   | 总需求、目标、范围、验收标准      |
+| [docs/engineering-standards.md](docs/engineering-standards.md) | 技术栈、编码规范、约束、禁做事项  |
+| [docs/tasks.md](docs/tasks.md)                                 | 任务清单、进度、优先级            |
+| [CHANGELOG.md](CHANGELOG.md)                                   | 变更记录（每次迭代追加）          |
+| [docs/pitfalls.md](docs/pitfalls.md)                           | 已知坑、workaround、待重构点      |
+| [docs/architecture.md](docs/architecture.md)                   | 分层、关键决策、目录职责          |
+| [docs/data-model.md](docs/data-model.md)                       | 实体、索引、迁移规则              |
+| [docs/testing.md](docs/testing.md)                             | 测试策略、用例与手工验收          |
+| [AGENTS.md](AGENTS.md)                                         | AI/人类协作者的操作约束与完成定义 |

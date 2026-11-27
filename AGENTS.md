@@ -73,7 +73,7 @@ npm run log -- "一句话说明本次迭代"
 ## 6. 当前状态（2026-11-27，阶段 6 完成，v0.3.0）
 
 - 闭环：导入 → 今日 → 专注 → 知识三层 → 错题/复习 → 统计 → `.studybox` → 合并包 → AI 建议/掌握度评估。
-- 验证：typecheck ✅、lint 0 error/0 warning、test 157 passed（28 files）、build ✅（入口约 290 kB / gzip 约 92 kB）。
+- 验证：typecheck ✅、lint 0 error/0 warning、test 157 passed（28 files）、build ✅（入口 279.31 kB / gzip 89.94 kB，precache 35）。
 - 阶段 6 已做（v0.3.0，schema v4）：
   - 主导航收敛为今日/计划/我的；知识/复习为下一层，旧路由与深链保留；
   - 今日条目操作台（开始/暂停/结束、更新知识、录错题、结束面板）；

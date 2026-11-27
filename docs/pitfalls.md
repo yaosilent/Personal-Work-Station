@@ -1,7 +1,7 @@
 # 已知坑、临时 Workaround 与待重构点
 
 > 目的：让下一个人少踩同样的坑。新增坑位请带「现象 / 原因 / 处理 / 是否彻底解决」。
-> 最后更新：2026-11-27（阶段 1）
+> 最后更新：2026-11-27（阶段 2B 真机问题修复）
 
 ## A. 工程与环境
 
@@ -89,10 +89,19 @@
 
 ### B-09 当前合并是整包快照，不是 changeLog 增量
 
-- **现状**：`exportMergePackage` 导出全部表；`buildMergePreview` 在内存中逐表比较。没有使用 `changeLog` 做增量，包大时开销与流量都高。
-- **影响**：数据量数千级时仍可用但会变慢；不是实时/后台同步。
-- **待办**：按 `docs/sync-design.md` 实现 changeLog + tombstone 增量包；保留现有整包路径作为降级。
-- **状态**：有意的 MVP 折中，已在 README/requirements 标注。
+- **现状**：v3 已实现 changeLog 增量导出/应用，整包快照保留为基线不一致、seq 缺口、>5000 条变化时的降级路径。
+- **影响**：首次同步/基线失效时仍会传完整快照；changeLog 尚未裁剪。
+- **状态**：已按 `docs/sync-design.md` 实现（阶段 2B）。
+
+### B-11 整体恢复不清理孤儿知识点，UI 又把它们藏起来
+
+- **现象**：手机上删除「数据结构」子树后导入备份/合并包，知识页看起来少了节点或树不完整；库里可能存在 `deletedAt=null` 但父级已删除/不在当前科目的知识点。
+- **根因**：
+  1. 合并路径（`applyMerge`）会调用 `cleanupDanglingRelations`，但 v1 整体恢复（`restoreStudyBox`）之前没有调用，坏备份里的孤儿会原样写回。
+  2. 知识页只从 `parentId=null` 开始渲染，父级不在当前科目活节点集合里的节点永远不可达，既不显示也无法在树里操作。
+- **处理**：恢复事务末尾也执行 `cleanupDanglingRelations`；知识页用 `buildKnowledgeForest` 把不可达活节点临时提升为顶层并显示提示，用户可重新指定上级或归档。
+- **验证**：`knowledge-sync.test.ts` 覆盖「删除子树 + 增量导入新子节点不留活孤儿」「tombstone 不复活」「坏备份恢复自动清理」；`tree.test.ts` 覆盖孤儿提升。
+- **状态**：已修复。已存在的孤儿不需要迁移：新版本打开知识页即可看到并处理；也可重新导出/导入一次当前数据让清理落库。
 
 ### B-07 备份包只校验顶层形状
 
@@ -261,6 +270,21 @@
 - **现象**：为了重置表单给弹窗加 `key={open ? id : 'closed'}`，关闭时组件直接卸载，`open=false` 的 effect 不再执行，焦点回到 `body`。
 - **处理**：`Modal` 增加卸载清理，把开弹窗时记录的触发元素（`isConnected` 时）重新 focus；另外 Esc 由原生 `cancel` 先关闭 dialog，不能只靠 `element.open` 判断是否恢复。
 - **验证**：无头键盘实测 Esc 后焦点回到「新建任务」，危险确认默认焦点「取消」。
+- **状态**：已修复。
+
+### F-08 弹窗 body 高度按视口算，footer 被 `overflow:hidden` 裁掉
+
+- **现象**：桌面端编辑知识点时看不到「保存」，弹窗也不能滚。
+- **原因**：`.dialog` 有 `max-height: min(86vh, 760px)` + `overflow: hidden`，但 `.dialog-body` 用 `max-height: calc(86vh - 150px)` 单独计算。1080p 下 body 上限 778px 超过 dialog 的 760px，头/脚总高溢出被裁；body 自身没到 max-height，也不会滚动。
+- **处理**：`.dialog` 改 `display:flex; flex-direction:column`；head/foot `flex:none`；body `flex:1 1 auto; min-height:0; overflow-y:auto`，不再用视口公式。
+- **验证**：桌面实测 footer 可见、body `scrollHeight 884 > clientHeight 348`；390px 档（实际 innerWidth 374）保存按钮可见、滚动后仍在、无横向溢出。
+- **状态**：已修复。
+
+### F-09 知识点删除入口只藏在详情里
+
+- **现象**：用户找不到知识点删除按钮，移动端尤其明显。
+- **原因**：树行只有「新增子节点 / 编辑」图标，归档按钮只在选中节点后的详情卡里；移动端不会 hover。
+- **处理**：树行直接增加「归档」图标（`aria-label="归档“标题”"`），与编辑并列；移动端 `.tree-actions` 常显，触控目标 44px。
 - **状态**：已修复。
 
 ### F-06 快速连点底栏的触控延迟

@@ -26,8 +26,8 @@ npm run build            # 类型 + 生产构建
 当前基线（2026-11-27，阶段 2B 后）：
 
 ```text
-Test Files  16 passed (16)
-Tests       84 passed (84)
+Test Files  18 passed (18)
+Tests       89 passed (89)
 typecheck   passed
 lint        0 errors / 0 warnings
 build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
@@ -146,6 +146,17 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - 示例重置后 `sync.baselineDirty=true`，导出强制 `snapshot`。
 - v3 包篡改 data.json：checksum 校验失败，整包拒绝；v2 包头仍按完整对比读取。
 
+### 3.15 `src/services/knowledge-sync.test.ts`（3，真机问题回归）
+
+- 删除父节点子树后，导入对端在旧父节点下新建的子节点：新子节点被清理为归档，知识页无活孤儿。
+- 对端仍持有旧父节点（改名）时，本机 tombstone 不复活，活节点数为 0。
+- v1 坏备份含「父级已归档、子节点仍活」：恢复后自动清理孤儿并保留归档状态。
+
+### 3.16 `src/features/knowledge/tree.test.ts`（2）
+
+- 正常父子关系只从根节点开始。
+- 父级已删除的活节点被提升为顶层并进入 `orphanIds`，不再静默消失。
+
 ## 4. 测试补齐清单（按优先级）
 
 | ID   | 用例                                               | 价值                             |
@@ -163,6 +174,7 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 | T-11 | `beforeinstallprompt` 在设置页懒加载前触发仍被捕获 | ✅ install-prompt.test           |
 | T-12 | 无 `crypto.subtle` 时 SHA-256 包仍能校验           | ✅ sha256.test / studybox.test   |
 | T-13 | v3 增量：双设备、冲突、tombstone、缺口、幂等、1000 条 | ✅ sync-v3.test（9 例）       |
+| T-14 | 知识树删除/孤儿/恢复清理；390px 弹窗与归档入口        | ✅ knowledge-sync.test / tree.test；浏览器实测 |
 
 ## 5. 手工验收清单
 
@@ -179,6 +191,8 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - [ ] 我的：导出合并包 → 修改本机一条 → 导入合并 → 冲突项保留本机/采用对方各试一次；再次导入无重复追加。
 - [ ] v3 增量：完成一次快照往返后，手机改一条 → 电脑导入时控制台出现「增量应用 1 条变更」；两设备改不同实体只传变化。
 - [ ] v3 回退：清空或恢复后导出包，电脑导入时控制台/预览显示「基线不一致，已切换完整对比」；删除记录后另一台修改不会复活。
+- [ ] 知识页：树行能直接看到「归档」；桌面与 390px 下编辑弹窗的「保存」始终可见，长表单只滚 body。
+- [ ] 孤儿修复：导入一份父级已归档的旧数据后，知识页把不可达节点显示为顶层并提示；重新指定上级或归档后提示消失。
 - [ ] 我的：AI 选 Mock → 测试连接返回 Mock 文本；保存配置后刷新页面，Key 为空（sessionStorage 随标签页）。
 - [ ] 我的 → 安装到设备：Chrome 菜单能安装（或显示正确指引）；安装后独立窗口打开。
 - [ ] 快速连点侧栏五项 10 次，最终页面与高亮一致，不出现“卡住不动”。

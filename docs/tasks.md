@@ -1,6 +1,6 @@
 # 任务清单、进度与优先级
 
-> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成
+> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成；2B 真机问题已修复
 > 图例：`[x]` 已完成并验证；`[~]` 已实现待验证/有已知限制；`[ ]` 未开始。
 > 每次迭代先改本文件，再写代码；完成项必须附验证方式。
 
@@ -93,6 +93,14 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S2B-06 | 测试                 | [x]  | `sync-v3.test.ts` 9 例：双设备、冲突、tombstone、缺口、幂等、1000 条、重置强制快照、篡改拒绝、v2 兼容                                                              |
 | S2B-07 | 文档与提交           | [x]  | `sync-design.md`、`data-model.md`、`testing.md`、本文件、`CHANGELOG.md`；小步提交                                                                                  |
 
+## 2D. 阶段 2B 真机问题修复（2026-11-27）
+
+| ID     | 问题 | 处理 | 验证 |
+| ------ | ---- | ---- | ---- |
+| S2B-08 | 知识点树行没有删除入口 | 树行增加「归档」图标（44px，移动端常显）；详情卡入口保留 | 桌面/390px 浏览器实测可见 |
+| S2B-09 | 桌面编辑弹窗看不到保存、不能滚 | `.dialog` 改 flex 列；head/foot `flex:none`；body `flex:1; min-height:0; overflow-y:auto`，移除按视口算的 body max-height | 桌面 body `scrollHeight 884 > clientHeight 348`、保存可见；390px 保存可见且滚动后仍在，无横向溢出 |
+| S2B-10 | 删除子树 + 导入后知识树不一致 | 合并已有清理；补 v1 恢复末尾清理；UI 把不可达活节点提升为顶层并提示，避免静默隐藏 | `knowledge-sync.test.ts` 3 例 + `tree.test.ts` 2 例 |
+
 ## 3. P1 — 下一迭代（稳定性与体验）
 
 | ID    | 任务                     | 优先级 | 说明                                                                                     |
@@ -142,8 +150,8 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | ---------- | ----------------------------------------- | --------------------------------------------------------------------------- |
 | 类型       | `npm run typecheck`                       | 通过                                                                        |
 | Lint       | `npm run lint`                            | 0 error / 0 warning                                                         |
-| 单测       | `npm test -- --run`                       | 16 files / 84 tests passed                                                  |
-| 构建       | `npm run build`                           | 2324 modules；入口 JS 278.67 kB（gzip 89.68 kB）；CSS 28.38 kB；precache 31 |
+| 单测       | `npm test -- --run`                       | 18 files / 89 tests passed                                                  |
+| 构建       | `npm run build`                           | 2325 modules；入口 JS 278.72 kB（gzip 89.71 kB）；CSS 28.46 kB；precache 32 |
 | 桌面布局   | Headless Chrome 1440×1000                 | 正常；暗色令牌生效                                                          |
 | 手机布局   | CDP 320/360/390/430/768/1024              | 全部无横向溢出；390 触控目标均 ≥44px                                        |
 | 路由       | 五个路由 + 404                            | lazy chunk 正常加载；无 console error                                       |

@@ -125,8 +125,8 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 ### ADR-006：Markdown 解析确定性，不依赖 AI
 
 - 背景：导入是数据入口，必须可预测、可测试、离线可用。
-- 决策：固定语法 + `parseMarkdownPlan` 纯函数 + `resolveParsedTasks` 纯函数 + 事务导入；AI 只作为未来可选增强。
-- 代价：语法表达力有限；复杂计划需要用户整理格式。
+- 决策：固定语法 + `parseMarkdownPlan` 纯函数 + `resolveParsedTasks` 纯函数 + 事务导入；确定性解析是离线基线，AI 解析仅作可选增强，失败/超时/非法输出一律回退确定性解析，结果必须人工确认。
+- 代价：语法表达力有限；复杂计划可借助 AI，但需要用户逐条校对。
 
 ### ADR-007：Zod 作为边界校验
 

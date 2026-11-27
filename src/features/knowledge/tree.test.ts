@@ -14,6 +14,8 @@ function node(id: string, parentId: string | null, order = 0): KnowledgeNode {
     tags: [],
     notes: '',
     order,
+    level: parentId ? 'section' : 'chapter',
+    source: 'manual',
     createdAt: order,
     updatedAt: order,
     deletedAt: null,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
-import { db, clearAllTables } from '@/db/db'
+import { db, clearAllTables, SCHEMA_VERSION } from '@/db/db'
 import { buildDatabaseSnapshot } from '@/db/repositories/backup'
 import { seedDemoData } from '@/db/repositories/demo'
 import { readStudyBoxFile, restoreStudyBox, type StudyBoxManifest } from '@/services/studybox'
@@ -24,7 +24,9 @@ async function sha256(text: string): Promise<string> {
     .join('')
 }
 
-async function buildFile(options: { dropTable?: string; countOverride?: number } = {}) {
+async function buildFile(
+  options: { dropTable?: string; countOverride?: number; schemaVersion?: number } = {},
+) {
   const data: Record<string, unknown[]> = {}
   for (const table of db.tables) data[table.name] = []
   data.subjects = [subject]
@@ -40,7 +42,7 @@ async function buildFile(options: { dropTable?: string; countOverride?: number }
     format: 'study-desk-studybox',
     formatVersion: 1,
     appVersion: '0.1.0',
-    schemaVersion: 2,
+    schemaVersion: options.schemaVersion ?? 2,
     exportedAt: new Date().toISOString(),
     sourceDeviceId: 'dev_test',
     recordCounts,
@@ -122,9 +124,16 @@ describe('studybox backup', () => {
     }
   })
 
-  it('rejects a package that is missing a table', async () => {
-    const file = await buildFile({ dropTable: 'tasks' })
+  it('rejects a current-schema package that is missing a table', async () => {
+    const file = await buildFile({ dropTable: 'tasks', schemaVersion: SCHEMA_VERSION })
     await expect(readStudyBoxFile(file)).rejects.toThrow('缺少数据表')
+  })
+
+  it('accepts an older package missing a table added later, treating it as empty', async () => {
+    // v3 时代的包本来就没有 v4 才新增的表；不能因为升级后多了表就拒绝旧备份。
+    const file = await buildFile({ dropTable: 'masteryAssessments', schemaVersion: 3 })
+    const bundle = await readStudyBoxFile(file)
+    expect(bundle.data.masteryAssessments).toEqual([])
   })
 
   it('rejects a package whose record counts do not match', async () => {

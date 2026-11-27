@@ -4,6 +4,7 @@ import { db, SCHEMA_VERSION } from '@/db/db'
 import { getDeviceId, getMeta } from '@/db/repositories/meta'
 import { markBackupExported } from '@/db/repositories/settings'
 import { buildDatabaseSnapshot } from '@/db/repositories/backup'
+import { assignMissingKnowledgeLevels } from '@/domain/knowledge'
 import {
   checksumRecords,
   invalidateSyncBaselineInTx,
@@ -312,9 +313,15 @@ export async function readStudyBoxFile(file: File): Promise<StudyBoxBundle> {
     if (!knownTables.has(name)) throw new AppError(`备份包含未知数据表：${name}`)
     if (!Array.isArray(rows)) throw new AppError(`数据表 ${name} 的格式不正确`)
   }
-  // 备份包必须包含全部表；缺表时整体恢复会静默清空该表，宁可拒绝。
+  // 备份包应包含全部表；但旧版本包（schema 更早）本来就没有新表，
+  // 这种情况按空表处理，不能因为升级后多了表就拒绝用户的旧备份。
+  const fromOlderSchema = manifest.schemaVersion < SCHEMA_VERSION
   for (const table of db.tables) {
     if (!Array.isArray(data[table.name])) {
+      if (fromOlderSchema) {
+        data[table.name] = []
+        continue
+      }
       throw new AppError(`备份包缺少数据表：${table.name}`)
     }
     const expected = manifest.recordCounts?.[table.name]
@@ -343,6 +350,9 @@ export async function restoreStudyBox(bundle: StudyBoxBundle): Promise<void> {
     }
     // 恢复的是数据，不是设备身份；保留本机 deviceId，避免后续同步误判。
     await db.syncMeta.put({ key: 'deviceId', value: deviceId, updatedAt: Date.now() })
+    // 旧版本包里的知识点没有 level/source：按 parentId 补齐三层模型字段。
+    const levelFixes = assignMissingKnowledgeLevels(await db.knowledgeNodes.toArray())
+    for (const node of levelFixes) await db.knowledgeNodes.put(node)
     // 备份可能包含「父级已归档、子节点仍活」的坏树，恢复时一并清掉，避免知识页出现隐形孤儿。
     await cleanupDanglingRelations(Date.now())
     // 整包替换不经过 changeLog，基线失效：下次导出强制 snapshot。

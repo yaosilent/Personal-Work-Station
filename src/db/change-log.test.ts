@@ -1,9 +1,11 @@
-import Dexie from 'dexie'
+﻿import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   CHANGE_LOG_BASELINE_KEY,
   SCHEMA_V1_STORES,
   SCHEMA_V2_STORES,
+  SCHEMA_V3_STORES,
+  SCHEMA_VERSION,
   StudyDeskDatabase,
   clearAllTables,
   db,
@@ -74,7 +76,7 @@ describe('changeLog write contract', () => {
       entityId: subject.id,
       op: 'create',
       seq: 1,
-      schemaVersion: 3,
+      schemaVersion: SCHEMA_VERSION,
     })
     expect(rows[0].deviceId).toBeTruthy()
 
@@ -256,7 +258,7 @@ describe('schema v3 migration', () => {
       await fresh.open()
       const baseline = await fresh.syncMeta.get(CHANGE_LOG_BASELINE_KEY)
       expect(baseline).toBeTruthy()
-      expect(baseline?.value).toMatchObject({ schemaVersion: 3, backfilled: false })
+      expect(baseline?.value).toMatchObject({ schemaVersion: SCHEMA_VERSION, backfilled: false })
     } finally {
       fresh.close()
       await Dexie.delete(name)
@@ -303,7 +305,71 @@ describe('schema v3 migration', () => {
       // 已有数据不补历史。
       expect(await upgraded.changeLog.count()).toBe(0)
       const baseline = await upgraded.syncMeta.get(CHANGE_LOG_BASELINE_KEY)
-      expect(baseline?.value).toMatchObject({ schemaVersion: 3, backfilled: false })
+      expect(baseline?.value).toMatchObject({ schemaVersion: SCHEMA_VERSION, backfilled: false })
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+
+  it('upgrades v3 to v4 without losing nodes and backfills level/source', async () => {
+    const name = 'study-desk-v3-v4-upgrade-test'
+    await Dexie.delete(name)
+
+    const legacy = new Dexie(name)
+    legacy.version(1).stores(SCHEMA_V1_STORES)
+    legacy.version(2).stores(SCHEMA_V2_STORES)
+    legacy.version(3).stores(SCHEMA_V3_STORES)
+    await legacy.open()
+
+    const baseNode = {
+      subjectId: 'sub-1',
+      summary: '',
+      goal: '',
+      tags: [],
+      status: 'learning',
+      notes: '',
+      order: 0,
+      createdAt: 3,
+      updatedAt: 3,
+      deletedAt: null,
+    }
+    await legacy.table('subjects').put({
+      id: 'sub-1',
+      name: '数据结构',
+      color: '#2f5d50',
+      description: '',
+      order: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    })
+    // v3 时代允许任意深度：根 → 中 → 深，升级后分别是 chapter / section / legacy。
+    await legacy.table('knowledgeNodes').bulkPut([
+      { ...baseNode, id: 'kn-root', parentId: null, title: '树' },
+      { ...baseNode, id: 'kn-mid', parentId: 'kn-root', title: '二叉树' },
+      { ...baseNode, id: 'kn-deep', parentId: 'kn-mid', title: '中序遍历' },
+    ])
+    legacy.close()
+
+    const upgraded = new StudyDeskDatabase(name)
+    try {
+      await upgraded.open()
+      expect(await upgraded.knowledgeNodes.count()).toBe(3)
+
+      const root = await upgraded.knowledgeNodes.get('kn-root')
+      const mid = await upgraded.knowledgeNodes.get('kn-mid')
+      const deep = await upgraded.knowledgeNodes.get('kn-deep')
+
+      expect(root).toMatchObject({ level: 'chapter', source: 'manual' })
+      expect(mid).toMatchObject({ level: 'section', source: 'manual' })
+      // 旧深层节点只标记 legacy，不会被自动提升或删除。
+      expect(deep).toMatchObject({ level: 'legacy', source: 'manual' })
+      expect(deep?.parentId).toBe('kn-mid')
+
+      // 新表存在且为空，没有其它数据被清空。
+      expect(await upgraded.masteryAssessments.count()).toBe(0)
+      expect(await upgraded.subjects.count()).toBe(1)
     } finally {
       upgraded.close()
       await Dexie.delete(name)

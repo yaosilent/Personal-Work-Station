@@ -24,6 +24,15 @@ export interface Subject extends BaseRecord {
 
 export type KnowledgeStatus = 'not_started' | 'learning' | 'consolidating' | 'mastered'
 
+/**
+ * 大纲只保留三层：科目 → 大章节 → 小章节。
+ * 小章节即学习单元；`legacy` 仅用于 v4 之前的深层节点，不参与新建父级候选。
+ */
+export type KnowledgeLevel = 'chapter' | 'section' | 'legacy'
+
+/** 来源只用于展示与审计，不参与业务判断。 */
+export type KnowledgeSource = 'manual' | 'outline' | 'ai'
+
 export interface KnowledgeNode extends BaseRecord {
   subjectId: ID
   parentId: ID | null
@@ -34,6 +43,39 @@ export interface KnowledgeNode extends BaseRecord {
   status: KnowledgeStatus
   notes: string
   order: number
+  /** 新数据只有 chapter / section；legacy 表示旧深层节点（只读层级）。 */
+  level: KnowledgeLevel
+  source: KnowledgeSource
+}
+
+/* ------------------------------------------------------------------ */
+/* 掌握度评估（只追加，不软删、不更新）                                  */
+/* ------------------------------------------------------------------ */
+
+export type MasterySource = 'manual' | 'ai-confirmed' | 'evidence'
+export type MasteryConfidence = 'low' | 'medium' | 'high'
+
+/** 评估当时的证据快照，避免以后回看时数字漂移。 */
+export interface MasteryEvidenceSnapshot {
+  attempts: number
+  correct: number
+  correctRate: number | null
+  wrongQuestionCount: number
+  lastReviewedAt: number | null
+}
+
+export interface MasteryAssessment {
+  id: ID
+  knowledgeId: ID
+  fromStatus: KnowledgeStatus
+  toStatus: KnowledgeStatus
+  source: MasterySource
+  /** 用户确认的理由或 AI 给的一句话依据；manual 可为空。 */
+  rationale: string
+  evidence: MasteryEvidenceSnapshot | null
+  /** AI 参与时记录模型与是否 Mock，便于区分。 */
+  ai: { isMock: boolean; model: string; confidence: MasteryConfidence } | null
+  createdAt: number
 }
 
 /* ------------------------------------------------------------------ */

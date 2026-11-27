@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
+  ArrowUpRight,
   BookOpen,
   ChevronRight,
   FolderPlus,
@@ -22,11 +23,12 @@ import {
   countDescendants,
   listKnowledgeNodes,
   listTasksLinkedToKnowledge,
+  promoteKnowledgeToSection,
   softDeleteKnowledgeSubtree,
 } from '@/db/repositories/knowledge'
 import { listSubjects, softDeleteSubject } from '@/db/repositories/subjects'
 import { KnowledgeDialog, type ParentOption } from '@/features/knowledge/KnowledgeDialog'
-import { buildChildrenMap, buildKnowledgeForest, collectDescendantIds } from '@/features/knowledge/tree'
+import { buildChildrenMap, buildKnowledgeForest } from '@/features/knowledge/tree'
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import { AiQuestionDialog } from '@/features/knowledge/AiQuestionDialog'
 import { KnowledgeEvidencePanel } from '@/features/knowledge/KnowledgeEvidencePanel'
@@ -42,6 +44,7 @@ interface NodeDetailProps {
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
   onGenerateQuestions: (node: KnowledgeNode) => void
+  onPromote: (node: KnowledgeNode) => void
 }
 
 function NodeDetail({
@@ -50,6 +53,7 @@ function NodeDetail({
   onDelete,
   onAddChild,
   onGenerateQuestions,
+  onPromote,
 }: NodeDetailProps) {
   const linkedTasks = useLiveQuery(() => listTasksLinkedToKnowledge(node.id), [node.id])
 
@@ -57,6 +61,14 @@ function NodeDetail({
     <div className="node-detail">
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <KnowledgeStatusBadge status={node.status} />
+        <span className="chip">
+          {node.level === 'chapter' ? '大章节' : node.level === 'section' ? '小章节' : '旧层级'}
+        </span>
+        {node.level === 'legacy' && (
+          <span className="chip" style={{ color: 'var(--warning)' }}>
+            旧层级：只读层级，可提升为小章节
+          </span>
+        )}
         {linkedTasks !== undefined && (
           <span className="chip">{linkedTasks.length} 个关联任务</span>
         )}
@@ -93,10 +105,18 @@ function NodeDetail({
       ) : null}
 
       <div className="node-detail-actions">
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddChild(node)}>
-          <Plus aria-hidden="true" />
-          子知识点
-        </button>
+        {node.level === 'chapter' && (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onAddChild(node)}>
+            <Plus aria-hidden="true" />
+            新建小章节
+          </button>
+        )}
+        {node.level === 'legacy' && (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onPromote(node)}>
+            <ArrowUpRight aria-hidden="true" />
+            提升为小章节
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm btn-ghost"
@@ -137,6 +157,7 @@ interface TreeRowProps {
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
   onGenerateQuestions: (node: KnowledgeNode) => void
+  onPromote: (node: KnowledgeNode) => void
 }
 
 // 知识树默认只渲染根节点，逐层展开；配合 memo 避免整棵树重渲染。
@@ -152,6 +173,7 @@ const TreeRow = memo(function TreeRow({
   onDelete,
   onAddChild,
   onGenerateQuestions,
+  onPromote,
 }: TreeRowProps) {
   const nodeChildren = childNodes.get(node.id) ?? EMPTY_NODES
   const hasChildren = nodeChildren.length > 0
@@ -183,15 +205,22 @@ const TreeRow = memo(function TreeRow({
         {node.status !== 'not_started' && (
           <KnowledgeStatusBadge status={node.status} compact />
         )}
+        {node.level === 'legacy' && (
+          <span className="badge badge-amber" title="旧版本遗留的深层节点">
+            旧层级
+          </span>
+        )}
         <div className="tree-actions">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={`为“${node.title}”添加子知识点`}
-            onClick={() => onAddChild(node)}
-          >
-            <Plus size={15} />
-          </button>
+          {node.level === 'chapter' && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`为“${node.title}”新建小章节`}
+              onClick={() => onAddChild(node)}
+            >
+              <Plus size={15} />
+            </button>
+          )}
           <button
             type="button"
             className="icon-btn"
@@ -218,6 +247,7 @@ const TreeRow = memo(function TreeRow({
           onDelete={onDelete}
           onAddChild={onAddChild}
           onGenerateQuestions={onGenerateQuestions}
+          onPromote={onPromote}
         />
       )}
 
@@ -237,6 +267,7 @@ const TreeRow = memo(function TreeRow({
               onDelete={onDelete}
               onAddChild={onAddChild}
               onGenerateQuestions={onGenerateQuestions}
+              onPromote={onPromote}
             />
           ))}
         </div>
@@ -253,6 +284,7 @@ export function KnowledgePage() {
   const nodes = nodesQuery ?? EMPTY_NODES
   const loading = subjectsQuery === undefined || nodesQuery === undefined
   const { busy: deletingNode, run: runNodeDelete } = useAsyncAction()
+  const { busy: promoting, run: runPromote } = useAsyncAction()
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -308,16 +340,23 @@ export function KnowledgePage() {
   const effectiveExpanded = selectedNodeId === null && focusNode ? focusedAncestors : expanded
 
   const parentOptions = useMemo<ParentOption[]>(() => {
-    const options: ParentOption[] = []
-    const excluded = editingNode ? collectDescendantIds(editingNode.id, children) : new Set<string>()
-    const walk = (node: KnowledgeNode, depth: number) => {
-      if (node.id === editingNode?.id || excluded.has(node.id)) return
-      options.push({ id: node.id, label: node.title, depth })
-      for (const child of children.get(node.id) ?? []) walk(child, depth + 1)
+    // 只有大章节能作为上级；小章节是学习单元，旧层级节点不允许在此改变层级。
+    const options: ParentOption[] = subjectNodes
+      .filter((node) => node.level === 'chapter' && node.id !== editingNode?.id)
+      .map((node) => ({ id: node.id, label: node.title, depth: 0 }))
+
+    const currentParent = editingNode?.parentId
+      ? nodes.find((node) => node.id === editingNode.parentId)
+      : undefined
+    if (currentParent && !options.some((option) => option.id === currentParent.id)) {
+      options.unshift({
+        id: currentParent.id,
+        label: `${currentParent.title}（当前上级）`,
+        depth: 0,
+      })
     }
-    for (const root of roots) walk(root, 0)
     return options
-  }, [children, editingNode, roots])
+  }, [subjectNodes, editingNode, nodes])
 
   const searchResults = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -420,6 +459,25 @@ export function KnowledgePage() {
     [toast],
   )
 
+  const handlePromote = useCallback(
+    (node: KnowledgeNode) => {
+      if (promoting) return
+      void runPromote(async () => {
+        try {
+          const promoted = await promoteKnowledgeToSection(node.id)
+          toast(`“${node.title}”已提升为小章节`)
+          setSelectedNodeId(promoted.id)
+          if (promoted.parentId) {
+            setExpanded((current) => new Set(current).add(promoted.parentId as string))
+          }
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '提升失败，请重试', { tone: 'error' })
+        }
+      })
+    },
+    [promoting, runPromote, toast],
+  )
+
   const confirmNodeDelete = () => {
     if (!nodeToDelete) return
     void runNodeDelete(async () => {
@@ -471,6 +529,7 @@ export function KnowledgePage() {
             onDelete={handleNodeDelete}
             onAddChild={openNewChild}
             onGenerateQuestions={openAiQuestions}
+            onPromote={handlePromote}
           />
         ))}
       </div>

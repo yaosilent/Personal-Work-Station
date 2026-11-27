@@ -96,7 +96,7 @@ export function KnowledgeDialog({
     <Modal
       open={open}
       title={node ? '编辑知识点' : '新建知识点'}
-      description="拆成能单独检验的小块，比“学完一本书”更可执行。"
+      description="大纲只有三层：大章节 → 小章节（学习单元）。旧深层节点可单独提升，不会自动改。"
       onClose={onClose}
       footer={
         <>
@@ -123,20 +123,25 @@ export function KnowledgeDialog({
         </label>
 
         <label className="field">
-          <span>上级知识点（可选）</span>
+          <span>所属大章节（可选）</span>
           <select
             className="select"
             value={parentId}
             onChange={(event) => setParentId(event.target.value)}
+            disabled={node?.level === 'legacy'}
           >
-            <option value="">作为顶层知识点</option>
+            <option value="">作为顶层（大章节）</option>
             {parentOptions.map((option) => (
               <option key={option.id} value={option.id}>
-                {'　'.repeat(option.depth)}
                 {option.label}
               </option>
             ))}
           </select>
+          {node?.level === 'legacy' && (
+            <span className="field-hint">
+              旧层级节点的级别不可直接修改；请用「提升为小章节」迁到最近的章节下。
+            </span>
+          )}
         </label>
 
         <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>

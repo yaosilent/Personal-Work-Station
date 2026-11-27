@@ -8,11 +8,13 @@
  * 4. 任何 schema 变更同步更新 docs/data-model.md。
  */
 import Dexie, { type Table, type Transaction } from 'dexie'
+import { assignMissingKnowledgeLevels } from '@/domain/knowledge'
 import type {
   Attempt,
   ChangeLogEntry,
   InboxItem,
   KnowledgeNode,
+  MasteryAssessment,
   Material,
   MetaRecord,
   Plan,
@@ -26,7 +28,7 @@ import type {
 } from '@/types/domain'
 
 export const DB_NAME = 'study-desk'
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 
 /** v1 已发布 schema；迁移测试复用同一份定义，禁止修改内容。 */
 export const SCHEMA_V1_STORES: Record<string, string> = {
@@ -50,6 +52,16 @@ export const SCHEMA_V2_STORES: Record<string, string> = {
   plans: 'id, importedAt, createdAt',
 }
 
+/** v3 已发布 schema：changeLog 指针表；迁移测试复用。 */
+export const SCHEMA_V3_STORES: Record<string, string> = {
+  changeLog: 'id, [deviceId+seq], [entity+entityId], changedAt',
+}
+
+/** v4 只新增表；knowledgeNodes 的新字段不需要索引。 */
+export const SCHEMA_V4_STORES: Record<string, string> = {
+  masteryAssessments: 'id, knowledgeId, createdAt, [knowledgeId+createdAt]',
+}
+
 /** v3 首次启动写入的基线标记；表示此前的数据不补 changeLog 历史。 */
 export const CHANGE_LOG_BASELINE_KEY = 'changeLog.baseline'
 
@@ -62,6 +74,16 @@ async function writeChangeLogBaseline(tx: Transaction): Promise<void> {
     value: { schemaVersion: SCHEMA_VERSION, startedAt: now, backfilled: false },
     updatedAt: now,
   })
+}
+
+/**
+ * v4 回填 KnowledgeNode.level/source：按 parentId 链计算深度。
+ * 已有 level 的节点跳过，可重复执行；不删除、不重建、不清空任何表。
+ */
+async function backfillKnowledgeLevels(tx: Transaction): Promise<void> {
+  const table = tx.table<KnowledgeNode, string>('knowledgeNodes')
+  const updates = assignMissingKnowledgeLevels(await table.toArray())
+  for (const node of updates) await table.put(node)
 }
 
 export class StudyDeskDatabase extends Dexie {
@@ -79,6 +101,7 @@ export class StudyDeskDatabase extends Dexie {
   settings!: Table<SettingRecord, string>
   syncMeta!: Table<MetaRecord, string>
   changeLog!: Table<ChangeLogEntry, string>
+  masteryAssessments!: Table<MasteryAssessment, string>
 
   constructor(name: string = DB_NAME) {
     super(name)
@@ -97,6 +120,12 @@ export class StudyDeskDatabase extends Dexie {
         changeLog: 'id, [deviceId+seq], [entity+entityId], changedAt',
       })
       .upgrade((tx) => writeChangeLogBaseline(tx))
+
+    // v4：新增 masteryAssessments（只追加）；回填 knowledgeNodes.level/source。
+    // 不改已发布的 v1–v3 定义，不清库，不自动提升旧深层节点。
+    this.version(4)
+      .stores(SCHEMA_V4_STORES)
+      .upgrade((tx) => backfillKnowledgeLevels(tx))
 
     // 全新数据库不会触发 upgrade，用 populate 补写同一基线标记。
     this.on('populate', (tx) => writeChangeLogBaseline(tx))

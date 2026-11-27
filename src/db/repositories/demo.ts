@@ -147,6 +147,8 @@ export async function seedDemoData(options: { force?: boolean } = {}): Promise<D
         status: seed.status ?? 'not_started',
         notes: '',
         order: index,
+        level: seed.parentKey ? 'section' : 'chapter',
+        source: 'manual',
         createdAt: now + 10 + index,
         updatedAt: now + 10 + index,
         deletedAt: null,

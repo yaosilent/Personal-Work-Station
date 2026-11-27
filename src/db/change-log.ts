@@ -26,6 +26,7 @@ export type ChangeEntity =
   | 'reviewLogs'
   | 'plans'
   | 'materials'
+  | 'masteryAssessments'
   | 'settings'
 
 /** 写路径事务必须包含的表；与业务表一起展开到 db.transaction 作用域。 */

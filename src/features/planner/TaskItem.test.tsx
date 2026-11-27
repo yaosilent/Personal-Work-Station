@@ -45,6 +45,8 @@ const node = (id: string, title: string): KnowledgeNode => ({
   status: 'learning',
   notes: '',
   order: 0,
+  level: 'section',
+  source: 'manual',
   createdAt: 1,
   updatedAt: 1,
   deletedAt: null,

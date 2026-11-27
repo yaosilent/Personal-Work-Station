@@ -14,22 +14,6 @@ export function buildChildrenMap(nodes: KnowledgeNode[]) {
   return map
 }
 
-export function collectDescendantIds(
-  nodeId: string,
-  children: Map<string | null, KnowledgeNode[]>,
-) {
-  const ids = new Set<string>()
-  const queue = [nodeId]
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    for (const child of children.get(current) ?? []) {
-      ids.add(child.id)
-      queue.push(child.id)
-    }
-  }
-  return ids
-}
-
 export interface KnowledgeForest {
   /** 树的顶层节点；孤立节点也临时放在这里，避免页面静默丢数据。 */
   roots: KnowledgeNode[]

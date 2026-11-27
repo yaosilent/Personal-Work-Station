@@ -1,3 +1,4 @@
+import { assignMissingKnowledgeLevels } from '@/domain/knowledge'
 import { db } from '@/db/db'
 import { getMeta, setMeta } from '@/db/repositories/meta'
 import {
@@ -37,6 +38,7 @@ export const APPEND_ONLY_ENTITIES = [
   'reviewLogs',
   'studySessions',
   'inboxItems',
+  'masteryAssessments',
   'changeLog',
 ] as const
 
@@ -102,6 +104,7 @@ const TABLE_LABELS: Record<SyncEntity, string> = {
   reviewLogs: '复习记录',
   studySessions: '专注记录',
   inboxItems: '收集箱',
+  masteryAssessments: '掌握度评估',
   changeLog: '变更日志',
 }
 
@@ -566,6 +569,10 @@ export async function applyMerge(
       }
     }
 
+    // 旧包或旧对端的知识点可能没有 level/source：按 parentId 补齐，保证三层模型可用。
+    const missingLevels = assignMissingKnowledgeLevels(await db.knowledgeNodes.toArray())
+    for (const node of missingLevels) await db.knowledgeNodes.put(node)
+
     const cleanupChanged = await cleanupDanglingRelations(now)
     await setMeta('sync.lastMergedAt', now)
     await setMeta('sync.lastMergedDevice', preview.sourceDeviceId)
@@ -592,7 +599,7 @@ export async function applyMerge(
     }
 
     // 清理悬空引用属于“不经过 changeLog”的写入，必须让下次导出回到 snapshot。
-    if (cleanupChanged > 0 || !preview.snapshotChecksum) {
+    if (cleanupChanged > 0 || missingLevels.length > 0 || !preview.snapshotChecksum) {
       await invalidateSyncBaselineInTx(tx)
     } else {
       await setMeta(SYNC_META_KEYS.baseChecksum, preview.snapshotChecksum)

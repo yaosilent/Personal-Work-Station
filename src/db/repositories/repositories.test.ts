@@ -4,8 +4,10 @@ import {
   createKnowledgeNode,
   getKnowledgeNode,
   listKnowledgeNodes,
+  promoteKnowledgeToSection,
   setKnowledgeStatus,
   softDeleteKnowledgeSubtree,
+  updateKnowledgeNode,
 } from '@/db/repositories/knowledge'
 import { createSubject, getSubject, softDeleteSubject } from '@/db/repositories/subjects'
 import {
@@ -16,6 +18,7 @@ import {
   restoreTask,
   softDeleteTask,
 } from '@/db/repositories/tasks'
+import type { KnowledgeNode } from '@/types/domain'
 
 async function seed() {
   const subject = await createSubject({ name: '数据结构', color: '#2f5d50', description: '' })
@@ -39,7 +42,9 @@ async function seed() {
     tags: [],
     notes: '',
   })
-  const grandchild = await createKnowledgeNode({
+  // 模拟 v3 遗留的第三层节点：新模型不允许新建，这里直接写入 legacy 记录。
+  const grandchild: KnowledgeNode = {
+    id: 'kn_legacy_grandchild',
     subjectId: subject.id,
     parentId: child.id,
     title: '遍历',
@@ -48,7 +53,14 @@ async function seed() {
     status: 'consolidating',
     tags: [],
     notes: '',
-  })
+    order: 0,
+    level: 'legacy',
+    source: 'manual',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    deletedAt: null,
+  }
+  await db.knowledgeNodes.add(grandchild)
   const other = await createKnowledgeNode({
     subjectId: subject.id,
     parentId: null,
@@ -121,6 +133,53 @@ describe('knowledge status update', () => {
     expect((await getKnowledgeNode(child.id))?.status).toBe('mastered')
     expect((await getKnowledgeNode(child.id))?.title).toBe('二叉树')
     expect(await db.changeLog.count()).toBe(before + 1)
+  })
+})
+
+describe('knowledge three-level model', () => {
+  const nodeDraft = {
+    subjectId: '',
+    parentId: null,
+    title: '新节点',
+    summary: '',
+    goal: '',
+    status: 'not_started' as const,
+    tags: [],
+    notes: '',
+  }
+
+  it('marks roots as chapters and children of a chapter as sections', async () => {
+    const { root, child } = await seed()
+    expect(root.level).toBe('chapter')
+    expect(child.level).toBe('section')
+  })
+
+  it('refuses to create a fourth level under a section', async () => {
+    const { child } = await seed()
+    await expect(
+      createKnowledgeNode({ ...nodeDraft, subjectId: child.subjectId, parentId: child.id }),
+    ).rejects.toThrow(/小章节即学习单元/)
+  })
+
+  it('keeps a legacy node read-only at the level layer', async () => {
+    const { grandchild } = await seed()
+    await expect(
+      updateKnowledgeNode(grandchild.id, {
+        ...nodeDraft,
+        subjectId: grandchild.subjectId,
+        parentId: null,
+        title: grandchild.title,
+      }),
+    ).rejects.toThrow(/旧层级/)
+  })
+
+  it('promotes a legacy node under its nearest chapter', async () => {
+    const { grandchild, root } = await seed()
+    const promoted = await promoteKnowledgeToSection(grandchild.id)
+
+    expect(promoted.level).toBe('section')
+    expect(promoted.parentId).toBe(root.id)
+    expect((await getKnowledgeNode(grandchild.id))?.level).toBe('section')
   })
 })
 

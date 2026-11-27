@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ERROR_TYPES } from '@/db/validation'
 import { getAiProvider, type AiProvider, type AiProviderConfig, type AiSuggestion } from '@/services/ai/provider'
 import { extractJsonText, requestStructured } from '@/services/ai/structured'
+import { buildAiMemoryBlock } from '@/services/ai/memory'
 import type { KnowledgeNode } from '@/types/domain'
 
 export const AI_QUESTION_MAX = 3
@@ -86,12 +87,13 @@ export async function suggestQuestions(
   options: SuggestQuestionsOptions,
 ): Promise<SuggestedQuestions> {
   const provider = options.provider ?? getAiProvider(options.config.provider)
+  const memoryBlock = await buildAiMemoryBlock()
   const { data, suggestion } = await requestStructured(
     provider,
     options.config,
     {
       system: AI_QUESTION_SYSTEM,
-      prompt: buildQuestionPrompt(context),
+      prompt: `${buildQuestionPrompt(context)}${memoryBlock}`,
       maxTokens: 1200,
       task: 'questions',
     },

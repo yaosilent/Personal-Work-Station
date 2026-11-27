@@ -10,7 +10,7 @@ import {
   invalidateSyncBaselineInTx,
   SYNC_EXCLUDED_TABLES,
   SYNC_META_KEYS,
-  SYNCED_SETTING_KEY,
+  SYNCED_SETTING_KEYS,
   type PeerSyncStates,
   type SeqMap,
 } from '@/services/sync-state'
@@ -471,7 +471,7 @@ async function collectSnapshotRecords(): Promise<{
     for (const row of rows) {
       const id = typeof row.id === 'string' ? row.id : typeof row.key === 'string' ? row.key : ''
       if (!id) continue
-      if (table.name === 'settings' && row.key !== SYNCED_SETTING_KEY) continue
+      if (table.name === 'settings' && !SYNCED_SETTING_KEYS.has(row.key as string)) continue
       if (typeof row.deletedAt === 'number') {
         tombstones[table.name] = [...(tombstones[table.name] ?? []), id]
       } else {

@@ -7,6 +7,7 @@ import {
   type AiSuggestion,
 } from '@/services/ai/provider'
 import { requestStructured } from '@/services/ai/structured'
+import { buildAiMemoryBlock } from '@/services/ai/memory'
 
 /** 单次最多让 AI 定位的知识点数量，避免一次塞进整本书。 */
 export const AI_OUTLINE_MAX = 60
@@ -77,12 +78,13 @@ export async function locateOutlinePoints(
     throw new Error('没有可定位的新知识点')
   }
   const provider = options.provider ?? getAiProvider(options.config.provider)
+  const memoryBlock = await buildAiMemoryBlock()
   const { data, suggestion } = await requestStructured(
     provider,
     options.config,
     {
       system: AI_OUTLINE_SYSTEM,
-      prompt: buildPrompt(context),
+      prompt: `${buildPrompt(context)}${memoryBlock}`,
       maxTokens: 1500,
       task: 'outline',
     },

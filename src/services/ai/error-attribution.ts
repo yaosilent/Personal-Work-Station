@@ -7,6 +7,7 @@ import {
   type AiSuggestion,
 } from '@/services/ai/provider'
 import { extractJsonText, requestStructured } from '@/services/ai/structured'
+import { buildAiMemoryBlock } from '@/services/ai/memory'
 import type { ErrorType, Question } from '@/types/domain'
 
 export const AI_ATTRIBUTION_TEXT_LIMIT = 1500
@@ -79,12 +80,13 @@ export async function suggestErrorType(
   options: SuggestErrorTypeOptions,
 ): Promise<SuggestedErrorType> {
   const provider = options.provider ?? getAiProvider(options.config.provider)
+  const memoryBlock = await buildAiMemoryBlock()
   const { data, suggestion } = await requestStructured(
     provider,
     options.config,
     {
       system: AI_ATTRIBUTION_SYSTEM,
-      prompt: buildAttributionPrompt(context),
+      prompt: `${buildAttributionPrompt(context)}${memoryBlock}`,
       maxTokens: 300,
       task: 'error-type',
     },

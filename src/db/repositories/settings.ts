@@ -1,6 +1,7 @@
 import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { DEFAULT_FOCUS_MINUTES, MAX_FOCUS_MINUTES } from '@/config'
+import { SYNCED_SETTING_KEYS } from '@/services/sync-state'
 import type { SettingRecord } from '@/types/domain'
 
 export const SETTING_KEYS = {
@@ -13,19 +14,14 @@ export const SETTING_KEYS = {
   aiProvider: 'ai.provider',
   aiBaseUrl: 'ai.baseUrl',
   aiModel: 'ai.model',
+  /** 结构化 AI 记忆（Markdown）；随同步迁移，但不进备份包以外的日志。 */
+  aiMemory: 'ai.memory',
 } as const
 
 export interface BackupCounts {
   tasks: number
   questions: number
 }
-
-/**
- * 需要写入 changeLog 的设置项。
- * backup.*（本机导出时间/计数/提醒）与 ai.*（本机 provider 配置）属于设备本地状态，
- * 不参与跨设备变更追踪。
- */
-const SYNCED_SETTING_KEYS = new Set<string>([SETTING_KEYS.defaultFocusMinutes])
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const record = await db.settings.get(key)

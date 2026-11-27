@@ -16,7 +16,16 @@ import { getMeta } from '@/db/repositories/meta'
 import { sha256Hex } from '@/utils/sha256'
 import type { MetaRecord } from '@/types/domain'
 
-export const SYNCED_SETTING_KEY = 'preferences.defaultFocusMinutes'
+/**
+ * settings 表里参与跨设备同步的键。
+ * - 默认专注时长：两端保持一致；
+ * - AI 记忆：用户写作的长期偏好，属于可迁移数据。
+ * 其余 ai.*（provider/Base URL/模型）与 backup.* 都是设备本地状态。
+ */
+export const SYNCED_SETTING_KEYS = new Set<string>([
+  'preferences.defaultFocusMinutes',
+  'ai.memory',
+])
 
 /** 这些表只属于单台设备，永远不参与跨设备比对或导出。 */
 export const SYNC_EXCLUDED_TABLES = new Set(['changeLog', 'syncMeta'])

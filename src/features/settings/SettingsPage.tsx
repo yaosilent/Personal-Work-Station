@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/Modal'
 import { AiSettingsCard } from '@/features/settings/AiSettingsCard'
+import { AiMemoryCard } from '@/features/settings/AiMemoryCard'
 import { SyncMergeDialog } from '@/features/settings/SyncMergeDialog'
 import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
@@ -269,6 +270,8 @@ export function SettingsPage() {
         </section>
 
         <AiSettingsCard />
+
+        <AiMemoryCard />
 
         <section className="card card-pad" aria-labelledby="data-heading">
           <div className="card-head">

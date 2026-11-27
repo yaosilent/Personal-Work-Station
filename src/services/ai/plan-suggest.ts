@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ParsedPlan, ParsedTask } from '@/services/markdown-import'
 import { getAiProvider, type AiProvider, type AiProviderConfig, type AiSuggestion } from '@/services/ai/provider'
 import { extractJsonText, requestStructured } from '@/services/ai/structured'
+import { buildAiMemoryBlock } from '@/services/ai/memory'
 import { parseDateKey, toDateKey, todayKey } from '@/utils/date'
 import type { ISODate, TaskPriority } from '@/types/domain'
 
@@ -140,7 +141,7 @@ export async function suggestPlanFromText(
       options.config,
       {
         system: AI_PLAN_SYSTEM,
-        prompt: buildPlanPrompt(rawText, today),
+        prompt: `${buildPlanPrompt(rawText, today)}${await buildAiMemoryBlock()}`,
         maxTokens: 1200,
         task: 'plan',
       },

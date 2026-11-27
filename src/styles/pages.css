@@ -986,6 +986,53 @@ button.task-title {
   margin-top: 14px;
 }
 
+/* ---------------- 大纲导入预览 ---------------- */
+
+.outline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.outline-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.outline-level {
+  width: 96px;
+  flex: none;
+}
+
+.outline-title {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.outline-parent {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.outline-reason {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .outline-level {
+    width: 84px;
+  }
+}
+
 @media (max-width: 899px) {
   .session-finished-actions .btn {
     min-height: var(--tap);

@@ -6,7 +6,7 @@ export const AI_PROVIDER_IDS = ['mock', 'openai-compatible'] as const
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number]
 
 /** 结构化建议的类型；Mock 据此返回可直接演示的 JSON。 */
-export type AiTaskKind = 'text' | 'plan' | 'questions' | 'error-type'
+export type AiTaskKind = 'text' | 'plan' | 'questions' | 'error-type' | 'outline'
 
 export interface AiProviderConfig {
   provider: AiProviderId
@@ -115,6 +115,25 @@ function mockErrorTypeJson(prompt: string): string {
   })
 }
 
+function mockOutlineJson(prompt: string): string {
+  const titles = [...prompt.matchAll(/^- (.+)$/gm)].map((match) => match[1].trim())
+  const chapters = [...prompt.matchAll(/^大章节：(.+)$/gm)].map((match) => match[1].trim())
+  const placements = titles.map((title) => {
+    const hit = chapters.find(
+      (chapter) => [...chapter].filter((char) => title.includes(char)).length >= 2,
+    )
+    return {
+      title,
+      chapterTitle: hit ?? null,
+      level: hit ? 'section' : 'chapter',
+      reason: hit
+        ? `Mock：与“${hit}”有共同关键词，建议挂到该章节下`
+        : 'Mock：没有匹配到大章节，建议作为新的大章节草稿',
+    }
+  })
+  return JSON.stringify({ placements })
+}
+
 const mockProvider: AiProvider = {
   id: 'mock',
   label: '本地 Mock（不联网）',
@@ -126,7 +145,9 @@ const mockProvider: AiProvider = {
           ? mockQuestionsJson(request.prompt)
           : request.task === 'error-type'
             ? mockErrorTypeJson(request.prompt)
-            : mockText(request.prompt)
+            : request.task === 'outline'
+              ? mockOutlineJson(request.prompt)
+              : mockText(request.prompt)
     return {
       text,
       provider: 'mock',

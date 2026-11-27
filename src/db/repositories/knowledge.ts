@@ -3,6 +3,7 @@ import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { knowledgeDraftSchema, type KnowledgeDraft } from '@/db/validation'
 import { assignMissingKnowledgeLevels } from '@/domain/knowledge'
+import { normalizeOutlineTitle } from '@/domain/outline'
 import { AppError } from '@/utils/errors'
 import type { KnowledgeLevel, KnowledgeNode, KnowledgeSource, KnowledgeStatus } from '@/types/domain'
 
@@ -118,6 +119,122 @@ export async function updateKnowledgeNode(
     await appendChange(tx, 'knowledgeNodes', next.id, 'update')
   })
   return next
+}
+
+export interface OutlineImportChapter {
+  title: string
+  sections: string[]
+}
+
+export interface OutlineImportResult {
+  chaptersCreated: number
+  sectionsCreated: number
+  /** 已存在同名节点，按复用处理，不重复创建。 */
+  reused: number
+}
+
+/**
+ * 按用户确认后的两层大纲批量写入：单事务、逐条 appendChange。
+ * 同名节点（同科目/同父级）自动复用，绝不重复创建或覆盖已有节点。
+ */
+export async function importOutline(
+  subjectId: string,
+  plan: OutlineImportChapter[],
+): Promise<OutlineImportResult> {
+  return db.transaction('rw', db.subjects, db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
+    const subject = await db.subjects.get(subjectId)
+    if (!subject || subject.deletedAt !== null) throw new AppError('科目不存在或已归档')
+
+    const existing = await db.knowledgeNodes.where('subjectId').equals(subjectId).toArray()
+    const active = existing.filter((node) => node.deletedAt === null)
+    const now = Date.now()
+
+    let chaptersCreated = 0
+    let sectionsCreated = 0
+    let reused = 0
+
+    const chapterByTitle = new Map(
+      active
+        .filter((node) => node.level === 'chapter' && node.parentId === null)
+        .map((node) => [normalizeOutlineTitle(node.title), node]),
+    )
+    let chapterOrder = active.filter((node) => node.parentId === null).length
+
+    for (const chapterPlan of plan) {
+      const chapterTitle = chapterPlan.title.trim()
+      const chapterKey = normalizeOutlineTitle(chapterTitle)
+      if (!chapterKey) continue
+
+      let chapter = chapterByTitle.get(chapterKey)
+      if (!chapter) {
+        chapter = {
+          id: createId('kn'),
+          subjectId,
+          parentId: null,
+          title: chapterTitle,
+          summary: '',
+          goal: '',
+          status: 'not_started',
+          tags: [],
+          notes: '',
+          order: chapterOrder,
+          level: 'chapter',
+          source: 'outline',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        }
+        chapterOrder += 1
+        await db.knowledgeNodes.add(chapter)
+        await appendChange(tx, 'knowledgeNodes', chapter.id, 'create')
+        chapterByTitle.set(chapterKey, chapter)
+        chaptersCreated += 1
+      } else {
+        reused += 1
+      }
+
+      const sectionByTitle = new Map(
+        active
+          .filter((node) => node.parentId === chapter.id)
+          .map((node) => [normalizeOutlineTitle(node.title), node]),
+      )
+      let sectionOrder = active.filter((node) => node.parentId === chapter.id).length
+
+      for (const sectionTitle of chapterPlan.sections) {
+        const title = sectionTitle.trim()
+        const sectionKey = normalizeOutlineTitle(title)
+        if (!sectionKey) continue
+        if (sectionByTitle.has(sectionKey)) {
+          reused += 1
+          continue
+        }
+        const section: KnowledgeNode = {
+          id: createId('kn'),
+          subjectId,
+          parentId: chapter.id,
+          title,
+          summary: '',
+          goal: '',
+          status: 'not_started',
+          tags: [],
+          notes: '',
+          order: sectionOrder,
+          level: 'section',
+          source: 'outline',
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        }
+        sectionOrder += 1
+        await db.knowledgeNodes.add(section)
+        await appendChange(tx, 'knowledgeNodes', section.id, 'create')
+        sectionByTitle.set(sectionKey, section)
+        sectionsCreated += 1
+      }
+    }
+
+    return { chaptersCreated, sectionsCreated, reused }
+  })
 }
 
 /**

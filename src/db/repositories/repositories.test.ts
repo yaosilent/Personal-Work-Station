@@ -3,6 +3,7 @@ import { db, clearAllTables } from '@/db/db'
 import {
   createKnowledgeNode,
   getKnowledgeNode,
+  importOutline,
   listKnowledgeNodes,
   promoteKnowledgeToSection,
   setKnowledgeStatus,
@@ -180,6 +181,38 @@ describe('knowledge three-level model', () => {
     expect(promoted.level).toBe('section')
     expect(promoted.parentId).toBe(root.id)
     expect((await getKnowledgeNode(grandchild.id))?.level).toBe('section')
+  })
+})
+
+describe('outline import', () => {
+  it('creates two levels once, then reuses identical titles instead of duplicating', async () => {
+    const subject = await createSubject({ name: '数据结构', color: '#2f5d50', description: '' })
+    const plan = [
+      { title: '线性表', sections: ['顺序表', '链表'] },
+      { title: '树', sections: ['二叉树'] },
+    ]
+
+    const first = await importOutline(subject.id, plan)
+    expect(first).toEqual({ chaptersCreated: 2, sectionsCreated: 3, reused: 0 })
+
+    const nodes = await listKnowledgeNodes(subject.id)
+    expect(nodes).toHaveLength(5)
+    expect(nodes.every((node) => node.source === 'outline')).toBe(true)
+    const chapter = nodes.find((node) => node.title === '线性表')
+    expect(nodes.find((node) => node.title === '顺序表')?.parentId).toBe(chapter?.id)
+
+    const second = await importOutline(subject.id, plan)
+    expect(second).toEqual({ chaptersCreated: 0, sectionsCreated: 0, reused: 5 })
+    expect(await listKnowledgeNodes(subject.id)).toHaveLength(5)
+  })
+
+  it('rejects an archived subject without writing anything', async () => {
+    const subject = await createSubject({ name: '已归档', color: '#8a8578', description: '' })
+    await softDeleteSubject(subject.id)
+
+    await expect(importOutline(subject.id, [{ title: '章节', sections: [] }])).rejects.toThrow(
+      /科目不存在或已归档/,
+    )
   })
 })
 

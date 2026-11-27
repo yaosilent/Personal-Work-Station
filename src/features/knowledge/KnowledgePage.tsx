@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronRight,
+  FileUp,
   FolderPlus,
   Layers,
   Pencil,
@@ -32,6 +33,7 @@ import { buildChildrenMap, buildKnowledgeForest } from '@/features/knowledge/tre
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import { AiQuestionDialog } from '@/features/knowledge/AiQuestionDialog'
 import { KnowledgeEvidencePanel } from '@/features/knowledge/KnowledgeEvidencePanel'
+import { OutlineImportDialog } from '@/features/knowledge/OutlineImportDialog'
 import type { KnowledgeNode, Subject } from '@/types/domain'
 
 const EMPTY_SUBJECTS: Subject[] = []
@@ -290,6 +292,7 @@ export function KnowledgePage() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
   const [searchParams] = useSearchParams()
   const focusNodeId = searchParams.get('node')
   const focusNode = useMemo(
@@ -553,12 +556,21 @@ export function KnowledgePage() {
           </button>
           <button
             type="button"
+            className="btn btn-ghost"
+            onClick={() => setImportOpen(true)}
+            disabled={!activeSubject}
+          >
+            <FileUp aria-hidden="true" />
+            导入大纲
+          </button>
+          <button
+            type="button"
             className="btn btn-primary"
             onClick={openNewRoot}
             disabled={!activeSubject}
           >
             <Plus aria-hidden="true" />
-            新建知识点
+            新建大章节
           </button>
         </div>
       </header>
@@ -778,6 +790,18 @@ export function KnowledgePage() {
         node={aiQuestionNode}
         onClose={() => setAiQuestionNode(null)}
       />
+
+      {activeSubject && (
+        <OutlineImportDialog
+          key={`outline-${activeSubject.id}-${importOpen ? 'open' : 'closed'}`}
+          open={importOpen}
+          subjectId={activeSubject.id}
+          subjectName={activeSubject.name}
+          nodes={subjectNodes}
+          onClose={() => setImportOpen(false)}
+          onImported={() => setExpanded(new Set())}
+        />
+      )}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Check, Clock3, Pencil, Timer, Trash2 } from 'lucide-react'
 import type { KnowledgeNode, Subject, Task } from '@/types/domain'
 import { PRIORITY_META } from '@/components/ui/StatusBadge'
@@ -13,7 +14,8 @@ interface TaskItemProps {
   onDelete?: (task: Task) => void
 }
 
-export function TaskItem({
+// 列表里可能有上千条任务；props 稳定时跳过重复渲染。
+export const TaskItem = memo(function TaskItem({
   task,
   subject,
   knowledgeNodes = [],
@@ -47,7 +49,8 @@ export function TaskItem({
           <span
             className={`priority-dot ${priority.className}`}
             title={priority.label}
-            aria-label={priority.label}
+            role="img"
+            aria-label={`优先级：${priority.label}`}
           />
           {onEdit ? (
             <button
@@ -135,4 +138,4 @@ export function TaskItem({
       )}
     </li>
   )
-}
+})

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   BookOpen,
@@ -28,6 +28,10 @@ import { listSubjects, softDeleteSubject } from '@/db/repositories/subjects'
 import { KnowledgeDialog, type ParentOption } from '@/features/knowledge/KnowledgeDialog'
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import type { KnowledgeNode, Subject } from '@/types/domain'
+
+const EMPTY_SUBJECTS: Subject[] = []
+const EMPTY_NODES: KnowledgeNode[] = []
+const SEARCH_RESULT_LIMIT = 100
 
 function buildChildrenMap(nodes: KnowledgeNode[]) {
   const map = new Map<string | null, KnowledgeNode[]>()
@@ -60,13 +64,10 @@ interface NodeDetailProps {
   onEdit: (node: KnowledgeNode) => void
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
-  open: boolean
 }
 
-function NodeDetail({ node, onEdit, onDelete, onAddChild, open }: NodeDetailProps) {
+function NodeDetail({ node, onEdit, onDelete, onAddChild }: NodeDetailProps) {
   const linkedTasks = useLiveQuery(() => listTasksLinkedToKnowledge(node.id), [node.id])
-
-  if (!open) return null
 
   return (
     <div className="node-detail">
@@ -133,8 +134,8 @@ function NodeDetail({ node, onEdit, onDelete, onAddChild, open }: NodeDetailProp
 interface TreeRowProps {
   node: KnowledgeNode
   depth: number
-  children: Map<string | null, KnowledgeNode[]>
-  collapsed: Set<string>
+  childNodes: Map<string | null, KnowledgeNode[]>
+  expanded: Set<string>
   selectedId: string | null
   onToggle: (id: string) => void
   onSelect: (id: string) => void
@@ -143,11 +144,12 @@ interface TreeRowProps {
   onAddChild: (node: KnowledgeNode) => void
 }
 
-function TreeRow({
+// 知识树默认只渲染根节点，逐层展开；配合 memo 避免整棵树重渲染。
+const TreeRow = memo(function TreeRow({
   node,
   depth,
-  children,
-  collapsed,
+  childNodes,
+  expanded,
   selectedId,
   onToggle,
   onSelect,
@@ -155,9 +157,9 @@ function TreeRow({
   onDelete,
   onAddChild,
 }: TreeRowProps) {
-  const nodeChildren = children.get(node.id) ?? []
+  const nodeChildren = childNodes.get(node.id) ?? EMPTY_NODES
   const hasChildren = nodeChildren.length > 0
-  const isCollapsed = collapsed.has(node.id)
+  const isExpanded = expanded.has(node.id)
   const isSelected = selectedId === node.id
 
   return (
@@ -165,9 +167,10 @@ function TreeRow({
       <div className="tree-row" style={{ paddingLeft: depth > 0 ? 4 : 6 }}>
         <button
           type="button"
-          className={`tree-toggle${hasChildren ? '' : ' leaf'}${!isCollapsed && hasChildren ? ' open' : ''}`}
+          className={`tree-toggle${hasChildren ? '' : ' leaf'}${isExpanded && hasChildren ? ' open' : ''}`}
           onClick={() => onToggle(node.id)}
-          aria-label={isCollapsed ? '展开子知识点' : '收起子知识点'}
+          aria-label={isExpanded ? '收起子知识点' : '展开子知识点'}
+          aria-expanded={hasChildren ? isExpanded : undefined}
           tabIndex={hasChildren ? 0 : -1}
         >
           <ChevronRight />
@@ -204,23 +207,24 @@ function TreeRow({
         </div>
       </div>
 
-      <NodeDetail
-        node={node}
-        open={isSelected}
-        onEdit={onEdit}
-        onDelete={onDelete}
-        onAddChild={onAddChild}
-      />
+      {isSelected && (
+        <NodeDetail
+          node={node}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onAddChild={onAddChild}
+        />
+      )}
 
-      {hasChildren && !isCollapsed && (
+      {hasChildren && isExpanded && (
         <div className={depth >= 0 ? 'tree-children' : ''}>
           {nodeChildren.map((child) => (
             <TreeRow
               key={child.id}
               node={child}
               depth={depth + 1}
-              children={children}
-              collapsed={collapsed}
+              childNodes={childNodes}
+              expanded={expanded}
               selectedId={selectedId}
               onToggle={onToggle}
               onSelect={onSelect}
@@ -233,20 +237,20 @@ function TreeRow({
       )}
     </div>
   )
-}
+})
 
 export function KnowledgePage() {
   const toast = useToast()
   const subjectsQuery = useLiveQuery(() => listSubjects(), [])
   const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
-  const subjects = subjectsQuery ?? []
-  const nodes = nodesQuery ?? []
+  const subjects = subjectsQuery ?? EMPTY_SUBJECTS
+  const nodes = nodesQuery ?? EMPTY_NODES
   const loading = subjectsQuery === undefined || nodesQuery === undefined
   const { busy: deletingNode, run: runNodeDelete } = useAsyncAction()
 
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
 
   const [subjectDialogOpen, setSubjectDialogOpen] = useState(false)
@@ -260,29 +264,22 @@ export function KnowledgePage() {
   const [nodeToDelete, setNodeToDelete] = useState<KnowledgeNode | null>(null)
   const [deleteHint, setDeleteHint] = useState('')
 
-  useEffect(() => {
-    if (subjects.length === 0) {
-      setSelectedSubjectId(null)
-      return
-    }
-    setSelectedSubjectId((current) =>
-      current && subjects.some((subject) => subject.id === current) ? current : subjects[0].id,
-    )
-  }, [subjects])
-
-  useEffect(() => {
-    setSelectedNodeId(null)
-    setCollapsed(new Set())
-    setQuery('')
-  }, [selectedSubjectId])
-
-  const activeSubject = subjects.find((subject) => subject.id === selectedSubjectId) ?? null
+  // 科目被归档或首次加载时回退到第一个科目；渲染期派生，避免在 effect 里 setState。
+  const currentSubjectId =
+    selectedSubjectId && subjects.some((subject) => subject.id === selectedSubjectId)
+      ? selectedSubjectId
+      : (subjects[0]?.id ?? null)
+  const activeSubject = subjects.find((subject) => subject.id === currentSubjectId) ?? null
   const subjectNodes = useMemo(
-    () => nodes.filter((node) => node.subjectId === selectedSubjectId),
-    [nodes, selectedSubjectId],
+    () => nodes.filter((node) => node.subjectId === currentSubjectId),
+    [nodes, currentSubjectId],
   )
   const children = useMemo(() => buildChildrenMap(subjectNodes), [subjectNodes])
-  const roots = children.get(null) ?? []
+  const roots = useMemo(() => children.get(null) ?? EMPTY_NODES, [children])
+  const parentById = useMemo(
+    () => new Map(nodes.map((node) => [node.id, node.parentId])),
+    [nodes],
+  )
 
   const parentOptions = useMemo<ParentOption[]>(() => {
     const options: ParentOption[] = []
@@ -298,12 +295,13 @@ export function KnowledgePage() {
 
   const searchResults = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    if (!keyword) return []
+    if (!keyword) return EMPTY_NODES
     return nodes.filter((node) => {
       const haystack = [node.title, node.summary, node.goal, ...node.tags].join(' ').toLowerCase()
       return haystack.includes(keyword)
     })
   }, [nodes, query])
+  const visibleSearchResults = searchResults.slice(0, SEARCH_RESULT_LIMIT)
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -311,56 +309,86 @@ export function KnowledgePage() {
     return counts
   }, [subjectNodes])
 
-  const openNewSubject = () => {
+  const openNewSubject = useCallback(() => {
     setEditingSubject(null)
     setSubjectDialogOpen(true)
-  }
+  }, [])
 
-  const openEditSubject = (subject: Subject) => {
+  const openEditSubject = useCallback((subject: Subject) => {
     setEditingSubject(subject)
     setSubjectDialogOpen(true)
-  }
+  }, [])
 
-  const openNewRoot = () => {
+  const openNewRoot = useCallback(() => {
     setEditingNode(null)
     setDefaultParentId(null)
     setNodeDialogOpen(true)
-  }
+  }, [])
 
-  const openNewChild = (parent: KnowledgeNode) => {
+  const openNewChild = useCallback((parent: KnowledgeNode) => {
     setEditingNode(null)
     setDefaultParentId(parent.id)
     setNodeDialogOpen(true)
-  }
+  }, [])
 
-  const openEditNode = (node: KnowledgeNode) => {
+  const openEditNode = useCallback((node: KnowledgeNode) => {
     setEditingNode(node)
     setDefaultParentId(node.parentId)
     setNodeDialogOpen(true)
-  }
+  }, [])
 
-  const handleToggle = (id: string) => {
-    setCollapsed((current) => {
+  const selectSubject = useCallback((id: string) => {
+    setSelectedSubjectId(id)
+    setSelectedNodeId(null)
+    setExpanded(new Set())
+    setQuery('')
+  }, [])
+
+  const handleSearchSelect = useCallback(
+    (node: KnowledgeNode) => {
+      setSelectedSubjectId(node.subjectId)
+      setSelectedNodeId(node.id)
+      setQuery('')
+      const ancestors = new Set<string>()
+      let parent = node.parentId
+      while (parent) {
+        ancestors.add(parent)
+        parent = parentById.get(parent) ?? null
+      }
+      setExpanded(ancestors)
+    },
+    [parentById],
+  )
+
+  const handleToggle = useCallback((id: string) => {
+    setExpanded((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
-  const handleNodeDelete = async (node: KnowledgeNode) => {
-    try {
-      const descendants = await countDescendants(node.id)
-      setDeleteHint(
-        descendants > 0
-          ? `“${node.title}”及其 ${descendants} 个子知识点会一起归档，相关任务会保留但解除关联。`
-          : `“${node.title}”会被归档，相关任务会保留但解除关联。`,
-      )
-      setNodeToDelete(node)
-    } catch {
-      toast('读取知识点信息失败', { tone: 'error' })
-    }
-  }
+  const handleSelect = useCallback((id: string) => {
+    setSelectedNodeId((current) => (current === id ? null : id))
+  }, [])
+
+  const handleNodeDelete = useCallback(
+    async (node: KnowledgeNode) => {
+      try {
+        const descendants = await countDescendants(node.id)
+        setDeleteHint(
+          descendants > 0
+            ? `“${node.title}”及其 ${descendants} 个子知识点会一起归档，相关任务会保留但解除关联。`
+            : `“${node.title}”会被归档，相关任务会保留但解除关联。`,
+        )
+        setNodeToDelete(node)
+      } catch {
+        toast('读取知识点信息失败', { tone: 'error' })
+      }
+    },
+    [toast],
+  )
 
   const confirmNodeDelete = () => {
     if (!nodeToDelete) return
@@ -390,11 +418,8 @@ export function KnowledgePage() {
     }
   }
 
-  const renderSubjectTree = (subject: Subject) => {
-    const nodesOfSubject = nodes.filter((node) => node.subjectId === subject.id)
-    const map = buildChildrenMap(nodesOfSubject)
-    const subjectRoots = map.get(null) ?? []
-    return subjectRoots.length === 0 ? (
+  const renderSubjectTree = () =>
+    roots.length === 0 ? (
       <div className="empty" style={{ padding: '28px 16px' }}>
         <Layers aria-hidden="true" size={26} />
         <p className="empty-title">这个科目还没有知识点</p>
@@ -402,16 +427,16 @@ export function KnowledgePage() {
       </div>
     ) : (
       <div className="tree">
-        {subjectRoots.map((node) => (
+        {roots.map((node) => (
           <TreeRow
             key={node.id}
             node={node}
             depth={0}
-            children={map}
-            collapsed={collapsed}
+            childNodes={children}
+            expanded={expanded}
             selectedId={selectedNodeId}
             onToggle={handleToggle}
-            onSelect={(id) => setSelectedNodeId((current) => (current === id ? null : id))}
+            onSelect={handleSelect}
             onEdit={openEditNode}
             onDelete={handleNodeDelete}
             onAddChild={openNewChild}
@@ -419,7 +444,6 @@ export function KnowledgePage() {
         ))}
       </div>
     )
-  }
 
   return (
     <>
@@ -484,9 +508,9 @@ export function KnowledgePage() {
                   key={subject.id}
                   type="button"
                   role="tab"
-                  aria-selected={selectedSubjectId === subject.id}
-                  className={`chip${selectedSubjectId === subject.id ? ' is-active' : ''}`}
-                  onClick={() => setSelectedSubjectId(subject.id)}
+                  aria-selected={currentSubjectId === subject.id}
+                  className={`chip${currentSubjectId === subject.id ? ' is-active' : ''}`}
+                  onClick={() => selectSubject(subject.id)}
                 >
                   <span className="subject-swatch" style={{ background: subject.color }} />
                   {subject.name}
@@ -509,18 +533,14 @@ export function KnowledgePage() {
                 <p className="muted">没有匹配的知识点，换个关键词试试。</p>
               ) : (
                 <div className="stack" style={{ gap: 4 }}>
-                  {searchResults.map((node) => {
+                  {visibleSearchResults.map((node) => {
                     const subject = subjects.find((item) => item.id === node.subjectId)
                     return (
                       <button
                         key={node.id}
                         type="button"
                         className="search-result"
-                        onClick={() => {
-                          setSelectedSubjectId(node.subjectId)
-                          setSelectedNodeId(node.id)
-                          setQuery('')
-                        }}
+                        onClick={() => handleSearchSelect(node)}
                       >
                         <span className="search-result-main">
                           <span className="tree-title">{node.title}</span>
@@ -530,6 +550,11 @@ export function KnowledgePage() {
                       </button>
                     )
                   })}
+                  {searchResults.length > visibleSearchResults.length && (
+                    <p className="field-hint" style={{ marginTop: 8 }}>
+                      仅显示前 {visibleSearchResults.length} 条，共 {searchResults.length} 条，请补充关键词缩小范围。
+                    </p>
+                  )}
                 </div>
               )}
             </section>
@@ -573,7 +598,7 @@ export function KnowledgePage() {
                   </p>
                 )}
 
-                {renderSubjectTree(activeSubject)}
+                {renderSubjectTree()}
 
                 <div className="row" style={{ gap: 8, marginTop: 12 }}>
                   <button type="button" className="btn btn-sm btn-ghost" onClick={openNewRoot}>

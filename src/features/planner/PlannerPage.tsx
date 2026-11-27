@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   CalendarDays,
@@ -11,6 +11,7 @@ import {
 import { useToast } from '@/components/ui/Toast'
 import { EmptyState } from '@/components/ui/StatusBadge'
 import { useTodayKey } from '@/hooks/useNow'
+import { usePagedList } from '@/hooks/usePagedList'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import { listSubjects } from '@/db/repositories/subjects'
 import {
@@ -30,7 +31,10 @@ import {
   formatDateLabel,
   formatMinutes,
 } from '@/utils/date'
-import type { Task } from '@/types/domain'
+import type { KnowledgeNode, Task } from '@/types/domain'
+
+const EMPTY_NODES: KnowledgeNode[] = []
+const PAGE_SIZE = 100
 
 export function PlannerPage() {
   const today = useTodayKey()
@@ -58,61 +62,84 @@ export function PlannerPage() {
     (total, task) => total + (task.estimatedMinutes ?? 0),
     0,
   )
+  const { visible: visibleTasks, hasMore, showMore, total: totalTasks } = usePagedList(
+    activeTasks,
+    PAGE_SIZE,
+    date,
+  )
 
-  const openNew = () => {
+  // 每个任务的知识点数组保持稳定引用，React.memo 才有意义。
+  const taskNodesById = useMemo(() => {
+    const map = new Map<string, KnowledgeNode[]>()
+    for (const task of tasks ?? []) {
+      map.set(
+        task.id,
+        task.knowledgeIds
+          .map((id) => nodeById.get(id))
+          .filter((node): node is KnowledgeNode => Boolean(node)),
+      )
+    }
+    return map
+  }, [tasks, nodeById])
+
+  const openNew = useCallback(() => {
     setEditingTask(null)
     setComposerOpen(true)
-  }
+  }, [])
 
-  const openEdit = (task: Task) => {
+  const openEdit = useCallback((task: Task) => {
     setEditingTask(task)
     setComposerOpen(true)
-  }
+  }, [])
 
-  const closeComposer = () => {
+  const closeComposer = useCallback(() => {
     setComposerOpen(false)
     setEditingTask(null)
-  }
+  }, [])
 
-  const handleToggle = async (task: Task) => {
-    const nextStatus = task.status === 'done' ? 'todo' : 'done'
-    try {
-      await setTaskStatus(task.id, nextStatus)
-      toast(nextStatus === 'done' ? '任务已完成' : '已标记为未开始')
-    } catch {
-      toast('更新任务失败', { tone: 'error' })
-    }
-  }
+  const handleToggle = useCallback(
+    async (task: Task) => {
+      const nextStatus = task.status === 'done' ? 'todo' : 'done'
+      try {
+        await setTaskStatus(task.id, nextStatus)
+        toast(nextStatus === 'done' ? '任务已完成' : '已标记为未开始')
+      } catch {
+        toast('更新任务失败', { tone: 'error' })
+      }
+    },
+    [toast],
+  )
 
-  const handleDelete = async (task: Task) => {
-    try {
-      await softDeleteTask(task.id)
-      toast('任务已删除', {
-        action: {
-          label: '撤销',
-          onClick: () => {
-            void restoreTask(task.id).catch(() => toast('恢复失败，请重试', { tone: 'error' }))
+  const handleDelete = useCallback(
+    async (task: Task) => {
+      try {
+        await softDeleteTask(task.id)
+        toast('任务已删除', {
+          action: {
+            label: '撤销',
+            onClick: () => {
+              void restoreTask(task.id).catch(() => toast('恢复失败，请重试', { tone: 'error' }))
+            },
           },
-        },
-      })
-    } catch {
-      toast('删除失败', { tone: 'error' })
-    }
-  }
+        })
+      } catch {
+        toast('删除失败', { tone: 'error' })
+      }
+    },
+    [toast],
+  )
 
-  const handleScheduleToday = async (task: Task) => {
-    try {
-      await scheduleTask(task.id, today)
-      toast('已移动到今天')
-    } catch {
-      toast('重新安排失败', { tone: 'error' })
-    }
-  }
-
-  const dayTaskNodes = (task: Task) =>
-    task.knowledgeIds
-      .map((id) => nodeById.get(id))
-      .filter((node): node is NonNullable<typeof node> => Boolean(node))
+  const handleScheduleToday = useCallback(
+    async (task: Task) => {
+      try {
+        await scheduleTask(task.id, today)
+        toast('已移动到今天')
+      } catch {
+        toast('重新安排失败', { tone: 'error' })
+      }
+    },
+    [toast, today],
+  )
 
   return (
     <>
@@ -215,19 +242,31 @@ export function PlannerPage() {
               }
             />
           ) : (
-            <ul className="task-list">
-              {activeTasks.map((task) => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
-                  knowledgeNodes={dayTaskNodes(task)}
-                  onToggle={handleToggle}
-                  onEdit={openEdit}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </ul>
+            <>
+              <ul className="task-list">
+                {visibleTasks.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
+                    knowledgeNodes={taskNodesById.get(task.id) ?? EMPTY_NODES}
+                    onToggle={handleToggle}
+                    onEdit={openEdit}
+                    onDelete={handleDelete}
+                  />
+                ))}
+              </ul>
+              {hasMore && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block"
+                  style={{ marginTop: 12 }}
+                  onClick={showMore}
+                >
+                  加载更多（还剩 {totalTasks - visibleTasks.length} 条）
+                </button>
+              )}
+            </>
           )}
         </section>
 

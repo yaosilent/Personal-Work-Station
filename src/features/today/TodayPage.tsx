@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import {
@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/ui/StatusBadge'
 import { useFocusTimer } from '@/hooks/useFocusTimer'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useTodayKey } from '@/hooks/useNow'
+import { usePagedList } from '@/hooks/usePagedList'
 import { hasAnyData, seedDemoData } from '@/db/repositories/demo'
 import { listKnowledgeNodes } from '@/db/repositories/knowledge'
 import {
@@ -36,7 +37,10 @@ import { TaskComposer } from '@/features/planner/TaskComposer'
 import { FocusCard } from '@/features/focus/FocusCard'
 import { StatsPanel } from '@/features/analytics/StatsPanel'
 import { formatClock, formatDateHeading, formatMinutes, formatTime, greeting } from '@/utils/date'
-import type { StudySession, Task } from '@/types/domain'
+import type { KnowledgeNode, StudySession, Task } from '@/types/domain'
+
+const EMPTY_NODES: KnowledgeNode[] = []
+const PAGE_SIZE = 100
 
 export function TodayPage() {
   const today = useTodayKey()
@@ -56,10 +60,30 @@ export function TodayPage() {
   const backupReminder = useLiveQuery(() => getBackupReminder(), [])
   const showBackupReminder = Boolean(backupReminder?.due && !backupReminder.dismissedRecently)
 
-  const subjectById = new Map(subjects.map((subject) => [subject.id, subject]))
-  const nodeById = new Map(nodes.map((node) => [node.id, node]))
+  const subjectById = useMemo(
+    () => new Map(subjects.map((subject) => [subject.id, subject])),
+    [subjects],
+  )
+  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
 
   const activeTasks = (tasks ?? []).filter((task) => task.status !== 'cancelled')
+  const { visible: visibleTasks, hasMore, showMore, total: totalTasks } = usePagedList(
+    activeTasks,
+    PAGE_SIZE,
+    today,
+  )
+  const taskNodesById = useMemo(() => {
+    const map = new Map<string, KnowledgeNode[]>()
+    for (const task of tasks ?? []) {
+      map.set(
+        task.id,
+        task.knowledgeIds
+          .map((id) => nodeById.get(id))
+          .filter((node): node is KnowledgeNode => Boolean(node)),
+      )
+    }
+    return map
+  }, [tasks, nodeById])
   const doneTasks = activeTasks.filter((task) => task.status === 'done')
   const completionRate =
     activeTasks.length === 0 ? 0 : Math.round((doneTasks.length / activeTasks.length) * 100)
@@ -67,40 +91,46 @@ export function TodayPage() {
   const liveSeconds = timer.session ? timer.elapsedSeconds : 0
   const focusSeconds = completedSeconds + liveSeconds
 
-  const handleToggle = async (task: Task) => {
-    const nextStatus = task.status === 'done' ? 'todo' : 'done'
-    try {
-      await setTaskStatus(task.id, nextStatus)
-      toast(nextStatus === 'done' ? '任务已完成' : '已标记为未开始', {
-        action: {
-          label: '撤销',
-          onClick: () => {
-            void setTaskStatus(task.id, task.status).catch(() =>
-              toast('撤销失败，请重试', { tone: 'error' }),
-            )
+  const handleToggle = useCallback(
+    async (task: Task) => {
+      const nextStatus = task.status === 'done' ? 'todo' : 'done'
+      try {
+        await setTaskStatus(task.id, nextStatus)
+        toast(nextStatus === 'done' ? '任务已完成' : '已标记为未开始', {
+          action: {
+            label: '撤销',
+            onClick: () => {
+              void setTaskStatus(task.id, task.status).catch(() =>
+                toast('撤销失败，请重试', { tone: 'error' }),
+              )
+            },
           },
-        },
-      })
-    } catch {
-      toast('更新任务失败', { tone: 'error' })
-    }
-  }
+        })
+      } catch {
+        toast('更新任务失败', { tone: 'error' })
+      }
+    },
+    [toast],
+  )
 
-  const handleDelete = async (task: Task) => {
-    try {
-      await softDeleteTask(task.id)
-      toast('任务已删除', {
-        action: {
-          label: '撤销',
-          onClick: () => {
-            void restoreTask(task.id).catch(() => toast('恢复失败，请重试', { tone: 'error' }))
+  const handleDelete = useCallback(
+    async (task: Task) => {
+      try {
+        await softDeleteTask(task.id)
+        toast('任务已删除', {
+          action: {
+            label: '撤销',
+            onClick: () => {
+              void restoreTask(task.id).catch(() => toast('恢复失败，请重试', { tone: 'error' }))
+            },
           },
-        },
-      })
-    } catch {
-      toast('删除失败', { tone: 'error' })
-    }
-  }
+        })
+      } catch {
+        toast('删除失败', { tone: 'error' })
+      }
+    },
+    [toast],
+  )
 
   const handleDismissBackupReminder = () =>
     runDismissBackup(async () => {
@@ -122,20 +152,20 @@ export function TodayPage() {
       }
     })
 
-  const openNewTask = () => {
+  const openNewTask = useCallback(() => {
     setEditingTask(null)
     setComposerOpen(true)
-  }
+  }, [])
 
-  const openEditTask = (task: Task) => {
+  const openEditTask = useCallback((task: Task) => {
     setEditingTask(task)
     setComposerOpen(true)
-  }
+  }, [])
 
-  const closeComposer = () => {
+  const closeComposer = useCallback(() => {
     setComposerOpen(false)
     setEditingTask(null)
-  }
+  }, [])
 
   if (hasData === false) {
     return (
@@ -280,21 +310,31 @@ export function TodayPage() {
                 }
               />
             ) : (
-              <ul className="task-list">
-                {activeTasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    task={task}
-                    subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
-                    knowledgeNodes={task.knowledgeIds
-                      .map((id) => nodeById.get(id))
-                      .filter((node): node is NonNullable<typeof node> => Boolean(node))}
-                    onToggle={handleToggle}
-                    onEdit={openEditTask}
-                    onDelete={handleDelete}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul className="task-list">
+                  {visibleTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
+                      knowledgeNodes={taskNodesById.get(task.id) ?? EMPTY_NODES}
+                      onToggle={handleToggle}
+                      onEdit={openEditTask}
+                      onDelete={handleDelete}
+                    />
+                  ))}
+                </ul>
+                {hasMore && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-block"
+                    style={{ marginTop: 12 }}
+                    onClick={showMore}
+                  >
+                    加载更多（还剩 {totalTasks - visibleTasks.length} 条）
+                  </button>
+                )}
+              </>
             )}
           </section>
 

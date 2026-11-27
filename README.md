@@ -2,7 +2,7 @@
 
 移动端优先、Local-first 的个人学习工作台。把「计划 → 任务 → 真实专注 → 知识点 → 测试/错题证据 → 复习」串成一个闭环，数据只保存在当前设备的浏览器里。
 
-> 当前版本：`0.2.0`。在线使用：<https://yaosilent.github.io/Personal-Work-Station/>（HTTPS，可安装、离线、更新）。完整需求见 [docs/requirements.md](docs/requirements.md)，协作约束见 [AGENTS.md](AGENTS.md)，发布流程见 [docs/deployment.md](docs/deployment.md)。
+> 当前版本：`0.3.0`。在线使用：<https://yaosilent.github.io/Personal-Work-Station/>（HTTPS，可安装、离线、更新）。完整需求见 [docs/requirements.md](docs/requirements.md)，协作约束见 [AGENTS.md](AGENTS.md)，发布流程见 [docs/deployment.md](docs/deployment.md)。
 
 ## 现在能做什么
 

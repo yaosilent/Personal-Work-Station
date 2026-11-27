@@ -40,8 +40,15 @@
 | status    | `not_started`/`learning`/`consolidating`/`mastered` | 学习状态              |
 | notes     | string                                              | 笔记                  |
 | order     | number                                              | 同级排序              |
+| level     | `chapter`/`section`/`legacy`                         | v4；小章节即学习单元  |
+| source    | `manual`/`outline`/`ai`                              | v4；来源仅用于展示    |
 
 索引：`id, subjectId, parentId, order, updatedAt, deletedAt`。
+层级规则（v4 起）：
+- 新建只允许两层：父级为 null → `chapter`；父级是大章节 → `section`；在小章节/`legacy` 下再建子级会被拒绝。
+- `legacy` 只来自 v4 之前的三层及更深节点，层级只读；用户可显式「提升为小章节」，挂到最近的 `chapter` 祖先下，不迁移子孙。
+- 编辑旧节点时若未改变父级，允许改标题/笔记；一旦改变父级必须走提升流程。
+
 删除策略：删除父节点时递归软删除整棵子树（当前实现）；不做物理删除，避免任务/错题悬空引用。
 
 ### 2.3 Task 任务
@@ -206,6 +213,27 @@
 
 完成率、专注时长、测试正确率三者互不推导；知识点证据不使用学习时长估算。
 
+### 2.13 MasteryAssessment 掌握度评估（v4，只追加）
+
+| 字段       | 类型                                                              | 说明                                   |
+| ---------- | ----------------------------------------------------------------- | -------------------------------------- |
+| id         | string                                                            | 主键                                   |
+| knowledgeId| string                                                            | 关联知识点                             |
+| fromStatus | `not_started`/`learning`/`consolidating`/`mastered`               | 变更前档位                             |
+| toStatus   | 同上                                                              | 变更后档位                             |
+| source     | `manual`/`ai-confirmed`/`evidence`                                | 来源，必需且不可改                     |
+| rationale  | string                                                            | 用户确认的依据或 AI 建议理由（≤800）   |
+| evidence   | 证据快照 \| null                                                  | attempts/correct/correctRate/错题数/最近作答 |
+| ai         | `{isMock, model, confidence}` \| null                             | AI 参与的模型与置信度                  |
+| createdAt  | number                                                            | 追加时间                               |
+
+索引：`id, knowledgeId, createdAt, [knowledgeId+createdAt]`。
+
+硬约束：
+- 只追加，不更新、不软删；档位变更必须与评估记录同事务写入。
+- 证据不足时不得生成评估（`getMasteryEvidence` 全 0 即拒绝 AI 评估）。
+- `ai.isMock=true` 的记录必须保留标记，不能伪装成真实模型结论。
+
 ## 3. 关系
 
 ```text
@@ -234,6 +262,8 @@ Plan 1 ── N Task（taskIds 快照）
 | 科目时间分配 | 近 7 天 completed sessions，按 `subjectId` 聚合                               |
 | 设备变更序列 | `changeLog.where('[deviceId+seq]').between([deviceId, from], [deviceId, to])` |
 | 实体变更轨迹 | `changeLog.where('[entity+entityId]').equals([entity, id])`                   |
+| 掌握度证据   | `questions`(knowledgeIds 命中) → `attempts`；只算真实作答，空则返回 0 快照    |
+| 评估历史     | `masteryAssessments.where('knowledgeId')` 后按 `createdAt` 倒序取前 N 条      |
 
 ## 5. 迁移历史
 
@@ -242,6 +272,7 @@ Plan 1 ── N Task（taskIds 快照）
 | v1     | 13 张表：subjects/knowledgeNodes/tasks/studySessions/questions/attempts/reviewItems/reviewLogs/materials/inboxItems/settings/syncMeta/changeLog | 初始                         |
 | v2     | 新增 `plans`（`id, importedAt, createdAt`）                                                                                                     | 无；不清库                   |
 | v3     | `changeLog` 改为指针表（`id, [deviceId+seq], [entity+entityId], changedAt`）；写 `changeLog.baseline` 基线标记                                  | 无数据变换；不清库、不补历史 |
+| v4     | 新增 `masteryAssessments`（`id, knowledgeId, createdAt, [knowledgeId+createdAt]`）；`knowledgeNodes` 增 `level`/`source`（不建索引）            | 升级时按 parentId 链回填 depth 0/1/≥2 → `chapter`/`section`/`legacy`；可重复执行、不清库、不自动提升 |
 
 迁移规则：
 

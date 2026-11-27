@@ -70,13 +70,18 @@ npm run log -- "一句话说明本次迭代"
 - 图标按钮要有 `aria-label`；弹窗用 `Modal`；危险操作 `ConfirmDialog`。
 - 日期用 `utils/date.ts`；不要 `new Date('YYYY-MM-DD')`。
 
-## 6. 当前状态（2026-11-27，阶段 1 完成，v0.2.0）
+## 6. 当前状态（2026-11-27，阶段 6 完成，v0.3.0）
 
-- MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox` → 合并包。
-- 验证：typecheck ✅、lint 0 error/0 warning、test 64 passed（14 files）、build ✅（入口 278.67 kB / gzip 89.68，precache 31）。
-- 阶段 1 已做：PWA 更新提示（prompt + 两次 build 验证）、备份提醒、五页空/错/加载态与路由级重试、弹窗焦点管理、任务 100 条分页 + 知识树按层展开 + memo、暗色对比度、lint 清零、T-06–T-08 测试。
-- 已做（更早）：Android 真机验收、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git、安装入口修复、局域网 HTTP 的 SHA-256 回退。
-- 未做：changeLog 增量同步、AI 生成能力接入主流程、部分 P1 体验项；HarmonyOS 未单独验证。阶段 2A 尚未开始。
+- 闭环：导入 → 今日 → 专注 → 知识三层 → 错题/复习 → 统计 → `.studybox` → 合并包 → AI 建议/掌握度评估。
+- 验证：typecheck ✅、lint 0 error/0 warning、test 157 passed（28 files）、build ✅（入口约 290 kB / gzip 约 92 kB）。
+- 阶段 6 已做（v0.3.0，schema v4）：
+  - 主导航收敛为今日/计划/我的；知识/复习为下一层，旧路由与深链保留；
+  - 今日条目操作台（开始/暂停/结束、更新知识、录错题、结束面板）；
+  - 计时挂科目（未分类不阻塞）、今日总时长与各科目时长；
+  - 知识三层封顶（chapter/section，旧深层 legacy 可手动提升）、大纲 Markdown/纯文本导入 + AI 定位草稿；
+  - AI 记忆 `ai.memory`（结构化、限长、导出 memory.md、只读注入、随同步迁移）；
+  - 掌握度 AI 评估（证据门槛、确认后档位 + `masteryAssessments` 同事务、只追加）。
+- 未做 / 挂起：学习热力图（先调研）、docx 大纲导入（需批准依赖）、changeLog 裁剪、真实 AI provider 连通性、HarmonyOS/iOS 真机。
 - 已知限制见 `docs/pitfalls.md`；不要把它们悄悄「修」成假象。
 
 ## 7. 禁止的「聪明」做法

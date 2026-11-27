@@ -26,12 +26,12 @@ features/* ──调用──► services/*（跨仓储流程）
 
 | 层         | 位置                                        | 职责                                                                       |
 | ---------- | ------------------------------------------- | -------------------------------------------------------------------------- |
-| 应用壳     | `src/app/App.tsx`、`src/components/layout/` | HashRouter、五页导航、错误边界、离线横幅                                   |
+| 应用壳     | `src/app/App.tsx`、`src/components/layout/` | HashRouter、主导航（今日/计划/我的）、错误边界、离线横幅                    |
 | 页面       | `src/features/*/`                           | 组合查询、交互、局部状态；不写 Dexie 查询细节                              |
 | 通用 UI    | `src/components/ui/`                        | Toast、Modal、ConfirmDialog、状态徽章、空状态                              |
-| Hooks      | `src/hooks/`                                | 计时状态、当前时间、异步动作、在线状态                                     |
-| 服务       | `src/services/`                             | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI 建议（解析计划/出题/错题归因） |
-| 领域纯函数 | `src/domain/`                               | 计时推导，不依赖 React/DOM                                                 |
+| Hooks      | `src/hooks/`                                | 计时状态（含 `now` 实时戳）、当前时间、异步动作、在线状态                  |
+| 服务       | `src/services/`                             | Markdown/大纲解析、`.studybox`、合并、AI 建议（计划/出题/归因/大纲定位/掌握度）、AI 记忆 |
+| 领域纯函数 | `src/domain/`                               | 计时推导、专注聚合、三层知识、大纲解析；不依赖 React/DOM                   |
 | 仓储       | `src/db/repositories/`                      | CRUD、事务、软删除、统计查询                                               |
 | Schema     | `src/db/db.ts`                              | 表、索引、版本与迁移                                                       |
 | 校验       | `src/db/validation.ts`                      | Zod 表单/导入 schema                                                       |
@@ -86,6 +86,25 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 ```
 
 任何 AI 失败都在展示层结束：计划解析回退确定性解析；出题/归因显示错误并保留原数据。建议函数本身不访问数据库写接口。
+
+### 3.5 阶段 6：一天一条线
+
+```text
+今日页条目
+  ├─ 开始/暂停/结束 ──▶ sessions repo（时间戳 + segments）──▶ 今日总时长/各科目时长
+  ├─ 更新知识 ────────▶ setKnowledgeStatus（manual 评估同事务）
+  ├─ 录错题 ──────────▶ QuestionDialog（预填科目/知识点/来源）
+  └─ 知识点标签 ──────▶ /knowledge?node=…（返回今日）
+
+知识页
+  ├─ 新建/编辑 ───────▶ 三层校验（chapter/section，拒绝第四层）
+  ├─ 旧节点提升 ──────▶ promoteKnowledgeToSection（挂最近 chapter，不迁移子孙）
+  ├─ 导入大纲 ────────▶ parseOutline（纯函数）→ 预览/改层级/AI 定位草稿 → 人工确认 → importOutline（单事务、同名复用）
+  └─ AI 评估 ────────▶ getMasteryEvidence（真实作答）→ 证据门槛 → AI 建议 → 用户确认 →
+                        setKnowledgeStatusWithAssessment（档位 + 只追加评估，同事务）
+```
+
+AI 记忆（`ai.memory`）只读拼接到上述所有 AI 请求；AI 从不写回该设置或档位。
 
 ## 4. 关键决策（ADR）
 
@@ -181,16 +200,37 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - **收益**：取消、超时、401/403/CORS、Zod 失败都天然不写库；测试可直接断言数据库计数不变。
 - **代价**：UI 需要维护草稿状态（勾选、标题/日期编辑、逐题接受），代码量增加。
 
+### ADR-014：掌握度只由证据与人工确认驱动
+
+- **背景**：掌握度最容易变成「看起来很科学」的假分数。
+- **决策**：`getMasteryEvidence` 只读真实作答/错题；证据全 0 时拒绝 AI 评估并显示「暂无足够数据」。AI 输出 `judgement/rationale/suggestedStatus/confidence`，用户可改档位与依据；确认后 `setKnowledgeStatusWithAssessment` 在同一事务里更新节点并追加 `masteryAssessments`（含来源与证据快照）。手动改档同样留 manual 记录。
+- **代价**：评估历史会累积；因此只追加、不更新，历史量随用户操作增长（当前无裁剪策略）。
+
+### ADR-015：AI 记忆是用户资产，AI 只读
+
+- **背景**：长期偏好（可用时长、休息日、考试）能显著改善建议质量，但也可能变成模型偷偷改写的状态。
+- **决策**：`ai.memory` 存结构化 Markdown（≤4000 字），设置页编辑/导出 `memory.md`；随同步迁移。每次 AI 请求只拼截断后的只读片段（≤1200 字），没有任何 AI→记忆的写路径。
+- **代价**：记忆靠人工维护；内容过长时只注入前段，需要用户自己取舍。
+
+### ADR-016：大纲导入先草稿、再确认，绝不静默建
+
+- **背景**：用户会粘贴整本书目录，直接建树容易产生大量重复与错误层级。
+- **决策**：`parseOutline` 纯函数把 Markdown/纯文本折叠成两层草稿；用户在预览里改标题/层级、勾选条目；AI 定位只提供建议且被白名单过滤；确认后 `importOutline` 单事务写入，同名（同父级）自动复用并报告数量。
+- **代价**：第四层及更深会被折叠为小章节并提示；纯文本缩进不规范时可能降级为大章节。
+
 ## 5. 路由
 
 | 路径         | 页面          | 说明                                      |
 | ------------ | ------------- | ----------------------------------------- |
-| `/`          | TodayPage     | 今日工作台                                |
+| `/`          | TodayPage     | 今日工作台（含条目操作台、科目时长）      |
 | `/plan`      | PlannerPage   | 日视图、任务、Markdown 导入、待重新安排   |
-| `/knowledge` | KnowledgePage | 科目/知识树、详情、任务关联               |
-| `/review`    | ReviewPage    | 待复习、错题本、记录错题                  |
-| `/settings`  | SettingsPage  | 偏好、AI、备份/恢复、合并、存储、危险操作 |
+| `/knowledge` | KnowledgePage | 下一层：科目/三层大纲、详情、导入、掌握度 |
+| `/review`    | ReviewPage    | 下一层：待复习、错题本、记录错题          |
+| `/settings`  | SettingsPage  | 我的：偏好、AI 与 AI 记忆、备份/恢复、合并 |
 | `*`          | NotFoundPage  | 404 回首页                                |
+
+主导航只有 `/`、`/plan`、`/settings`；`/knowledge`、`/review` 保留深链，
+从今日条目（知识点标签/更新知识/录错题）进入，页头提供「返回今日」，支持 `?node=`、`?knowledgeId=`、`?subjectId=` 定位。
 
 ## 6. 状态管理
 

@@ -27,7 +27,7 @@ npm run build            # 类型 + 生产构建
 
 ```text
 Test Files  21 passed (21)
-Tests       115 passed (115)
+Tests       157 passed (157)
 typecheck   passed
 lint        0 errors / 0 warnings
 build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precache 35
@@ -185,6 +185,17 @@ build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precac
 - 只发送本题四个文本字段，超长按 1500 字截断。
 - 确认后只改 `errorType`，题干/我的答案/正确答案/解析不变，attempts/reviewItems 计数不变。
 - provider 超时/失败时不写库。
+
+### 3.20 阶段 6「一天一条线」新增/扩展（共 +42，2026-11-27）
+
+- `src/domain/focus.test.ts`（4）：跨午夜按自然日切分、空区间、按科目/条目聚合（含 `subjectId=null` 归「未分类」）。
+- `src/domain/knowledge.test.ts`（3）：v3 深层节点回填 chapter/section/legacy、保留已提升节点、父级缺失不死循环。
+- `src/domain/outline.test.ts`（5）：Markdown 两层、深层折叠提示、纯文本缩进、同父级去重、注释/围栏忽略。
+- `src/services/ai/outline-locate.test.ts`（3）：Mock 只返回给定标题/章节、编造项被白名单丢弃、空标题拒绝。
+- `src/services/ai/memory.test.ts`（5）：结构化 Markdown 往返、未知行保留、4000 字上限、空记忆不注入、注入截断。
+- `src/services/ai/mastery-assess.test.ts`（3）：证据全 0 拒绝、Mock 建议符合 schema、提示词含真实证据且禁止编造。
+- `src/features/today/TaskFocusActions.test.tsx`（5）：今日分钟/档位回显、并发会话阻断、暂停/继续/结束、知识/错题入口。
+- 扩展：`repositories.test.ts`（13）覆盖三层新建拒绝、legacy 只读与提升、大纲导入同名复用、评估只追加与同事务写指针；`change-log.test.ts` 增加 v3→v4 迁移回填与不清库；`sessions.test.ts` 增加显式科目与任务科目继承；`studybox.test.ts` 增加旧包缺新表按空表处理。
 
 ## 4. 测试补齐清单（按优先级）
 

@@ -21,11 +21,11 @@
 
 - 同一用户两台设备（手机 + PC）通过文件包双向合并。
 - 可编辑实体（Subject/KnowledgeNode/Task/Question/ReviewItem/Plan/Material/Setting）的增量应用与冲突检测。
-- 追加型实体（Attempt/ReviewLog/StudySession/InboxItem）按 ID 去重追加。
+- 追加型实体（Attempt/ReviewLog/StudySession/InboxItem/MasteryAssessment）按 ID 去重追加。
 - 删除通过 tombstone 传播，避免复活。
 - 合并前预览：新增/删除/冲突/追加/跳过；增量时显示「本次只需应用 N 条变更」。
 - 合并失败事务回滚；重复导入幂等。
-- v1 整体恢复、v2 旧合并包仍可读取。
+- v1 整体恢复、v2 旧合并包仍可读取；旧 schema 包缺少新表时按空表处理。
 
 不做：
 
@@ -79,7 +79,7 @@ changes.json
 
 ## 5. 基线校验和
 
-- 覆盖表：除 `changeLog`、`syncMeta` 外的全部可同步表；`settings` 只保留 `preferences.defaultFocusMinutes`，备份时间/AI 配置等设备本地设置不参与。
+- 覆盖表：除 `changeLog`、`syncMeta` 外的全部可同步表；`settings` 只保留 `preferences.defaultFocusMinutes` 与 `ai.memory`，备份时间/AI provider 配置等设备本地设置不参与。
 - 规范化：实体名排序、记录按主键排序、对象键排序后 `JSON.stringify`，再做 SHA-256；避免 IndexedDB/JSON 键顺序造成假不一致。
 - 导入方把包里的 `baseSnapshotChecksum` 与本机 `sync.baseChecksum` 比较；相等才信任增量。
 
@@ -134,7 +134,10 @@ changes.json
 ## 8. 追加型实体与「不漏」
 
 - `Attempt` / `ReviewLog` 现在有 create 指针；导出时按 ID 读取当前行。
+- `MasteryAssessment`（v4）只追加、不更新、不删除；create 指针 + 按 ID 去重，冲突不存在。
 - `StudySession` / `InboxItem` 没有删除语义，按 ID 去重追加；运行中的会话不参与合并。
+- 旧包（schemaVersion < 当前）缺少 v4 新表时按空表处理；导入后按 parentId 链补齐 `level/source`，结果两端一致。
+- 合并旧包时若补了 `level/source`，强制失效基线，下一次导出走快照，避免两端字段不一致。
 - 软删除只写 `deletedAt` + changeLog(delete)，不物理删。
 - 删除后的行不进入 `records`，只进入 `tombstones`；导入方按 change 条目的 `changedAt` 写 `deletedAt`。
 - 已有历史数据（v3 基线之前）没有指针：第一次同步走快照；之后的新写入都有指针。

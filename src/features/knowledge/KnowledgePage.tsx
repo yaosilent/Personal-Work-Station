@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/Modal'
@@ -26,6 +27,7 @@ import { listSubjects, softDeleteSubject } from '@/db/repositories/subjects'
 import { KnowledgeDialog, type ParentOption } from '@/features/knowledge/KnowledgeDialog'
 import { buildChildrenMap, buildKnowledgeForest, collectDescendantIds } from '@/features/knowledge/tree'
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
+import { AiQuestionDialog } from '@/features/knowledge/AiQuestionDialog'
 import type { KnowledgeNode, Subject } from '@/types/domain'
 
 const EMPTY_SUBJECTS: Subject[] = []
@@ -37,9 +39,16 @@ interface NodeDetailProps {
   onEdit: (node: KnowledgeNode) => void
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
+  onGenerateQuestions: (node: KnowledgeNode) => void
 }
 
-function NodeDetail({ node, onEdit, onDelete, onAddChild }: NodeDetailProps) {
+function NodeDetail({
+  node,
+  onEdit,
+  onDelete,
+  onAddChild,
+  onGenerateQuestions,
+}: NodeDetailProps) {
   const linkedTasks = useLiveQuery(() => listTasksLinkedToKnowledge(node.id), [node.id])
 
   return (
@@ -86,6 +95,14 @@ function NodeDetail({ node, onEdit, onDelete, onAddChild }: NodeDetailProps) {
           <Plus aria-hidden="true" />
           子知识点
         </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => onGenerateQuestions(node)}
+        >
+          <Sparkles aria-hidden="true" />
+          生成练习题
+        </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEdit(node)}>
           <Pencil aria-hidden="true" />
           编辑
@@ -115,6 +132,7 @@ interface TreeRowProps {
   onEdit: (node: KnowledgeNode) => void
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
+  onGenerateQuestions: (node: KnowledgeNode) => void
 }
 
 // 知识树默认只渲染根节点，逐层展开；配合 memo 避免整棵树重渲染。
@@ -129,6 +147,7 @@ const TreeRow = memo(function TreeRow({
   onEdit,
   onDelete,
   onAddChild,
+  onGenerateQuestions,
 }: TreeRowProps) {
   const nodeChildren = childNodes.get(node.id) ?? EMPTY_NODES
   const hasChildren = nodeChildren.length > 0
@@ -194,6 +213,7 @@ const TreeRow = memo(function TreeRow({
           onEdit={onEdit}
           onDelete={onDelete}
           onAddChild={onAddChild}
+          onGenerateQuestions={onGenerateQuestions}
         />
       )}
 
@@ -212,6 +232,7 @@ const TreeRow = memo(function TreeRow({
               onEdit={onEdit}
               onDelete={onDelete}
               onAddChild={onAddChild}
+              onGenerateQuestions={onGenerateQuestions}
             />
           ))}
         </div>
@@ -244,6 +265,7 @@ export function KnowledgePage() {
   const [defaultParentId, setDefaultParentId] = useState<string | null>(null)
   const [nodeToDelete, setNodeToDelete] = useState<KnowledgeNode | null>(null)
   const [deleteHint, setDeleteHint] = useState('')
+  const [aiQuestionNode, setAiQuestionNode] = useState<KnowledgeNode | null>(null)
 
   // 科目被归档或首次加载时回退到第一个科目；渲染期派生，避免在 effect 里 setState。
   const currentSubjectId =
@@ -316,6 +338,10 @@ export function KnowledgePage() {
     setEditingNode(node)
     setDefaultParentId(node.parentId)
     setNodeDialogOpen(true)
+  }, [])
+
+  const openAiQuestions = useCallback((node: KnowledgeNode) => {
+    setAiQuestionNode(node)
   }, [])
 
   const selectSubject = useCallback((id: string) => {
@@ -421,6 +447,7 @@ export function KnowledgePage() {
             onEdit={openEditNode}
             onDelete={handleNodeDelete}
             onAddChild={openNewChild}
+            onGenerateQuestions={openAiQuestions}
           />
         ))}
       </div>
@@ -658,6 +685,13 @@ export function KnowledgePage() {
         busy={deletingNode}
         onCancel={() => setNodeToDelete(null)}
         onConfirm={confirmNodeDelete}
+      />
+
+      <AiQuestionDialog
+        key={aiQuestionNode?.id ?? 'closed'}
+        open={Boolean(aiQuestionNode)}
+        node={aiQuestionNode}
+        onClose={() => setAiQuestionNode(null)}
       />
     </>
   )

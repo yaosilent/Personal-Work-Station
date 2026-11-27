@@ -23,11 +23,11 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-27 19:00，阶段 1 后）：
+当前基线（2026-11-27，阶段 2B 后）：
 
 ```text
-Test Files  14 passed (14)
-Tests       64 passed (64)
+Test Files  16 passed (16)
+Tests       84 passed (84)
 typecheck   passed
 lint        0 errors / 0 warnings
 build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
@@ -134,6 +134,18 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - >7 天、>30 条任务/错题分别触发；关闭后 3 天内 `dismissedRecently=true`，4 天后恢复。
 - `markBackupExported` 记录当时计数；之后新增 1 条只影响 `tasksSince`，不误报。
 
+### 3.14 `src/services/sync-v3.test.ts`（9，阶段 2B）
+
+- 两台设备改不同实体：导出包为 `incremental`，只含变化记录；对方导入走增量并正确应用。
+- 反向同步同样只传变化，验证按对端游标与 ackSeq 推进。
+- 两边改同一实体：增量预览产生冲突，默认保留本机；显式选择「采用对方」后覆盖。
+- 删除后另一台修改：tombstone 应用为软删除，不复活；同一包第二次导入 0 变更。
+- seq 缺口：自动回退完整对比，`fallbackReason='gap'`，仍能应用新增。
+- 同一增量包导入两次：第二次 `alreadyMerged` 且五类结果全 0。
+- 1000 条变更：增量导出/应用不阻塞（`tasks` 批量指针 + fake-indexeddb）。
+- 示例重置后 `sync.baselineDirty=true`，导出强制 `snapshot`。
+- v3 包篡改 data.json：checksum 校验失败，整包拒绝；v2 包头仍按完整对比读取。
+
 ## 4. 测试补齐清单（按优先级）
 
 | ID   | 用例                                               | 价值                             |
@@ -150,6 +162,7 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 | T-10 | 移动端任务完成/删除/撤销组件行为                   | ✅ TaskItem.test                 |
 | T-11 | `beforeinstallprompt` 在设置页懒加载前触发仍被捕获 | ✅ install-prompt.test           |
 | T-12 | 无 `crypto.subtle` 时 SHA-256 包仍能校验           | ✅ sha256.test / studybox.test   |
+| T-13 | v3 增量：双设备、冲突、tombstone、缺口、幂等、1000 条 | ✅ sync-v3.test（9 例）       |
 
 ## 5. 手工验收清单
 
@@ -164,6 +177,8 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - [ ] 复习：记录错题 → 出现在待复习/错题本 → 困难/一般/容易推进日期。
 - [ ] 我的：导出 `.studybox` → 清空 → 导入 → 数据恢复；损坏包被拒且原数据不变。
 - [ ] 我的：导出合并包 → 修改本机一条 → 导入合并 → 冲突项保留本机/采用对方各试一次；再次导入无重复追加。
+- [ ] v3 增量：完成一次快照往返后，手机改一条 → 电脑导入时控制台出现「增量应用 1 条变更」；两设备改不同实体只传变化。
+- [ ] v3 回退：清空或恢复后导出包，电脑导入时控制台/预览显示「基线不一致，已切换完整对比」；删除记录后另一台修改不会复活。
 - [ ] 我的：AI 选 Mock → 测试连接返回 Mock 文本；保存配置后刷新页面，Key 为空（sessionStorage 随标签页）。
 - [ ] 我的 → 安装到设备：Chrome 菜单能安装（或显示正确指引）；安装后独立窗口打开。
 - [ ] 快速连点侧栏五项 10 次，最终页面与高亮一致，不出现“卡住不动”。

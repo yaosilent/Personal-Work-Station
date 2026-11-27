@@ -156,7 +156,7 @@
 | Material       | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入；当前没有写入路径                                                        |
 | InboxItem      | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入                                                                          |
 | SettingRecord  | `key,value,updatedAt`                                       | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key）                  |
-| MetaRecord     | `key,value,updatedAt`                                       | 已用：`deviceId`、`deviceSeq`、`changeLog.baseline`、`sync.lastMergedAt/Device/Checksum` |
+| MetaRecord     | `key,value,updatedAt`                                       | 已用：`deviceId`、`deviceSeq`、`changeLog.baseline`、`sync.lastMergedAt/Device/Checksum`、`sync.baseChecksum`、`sync.baselineDirty`、`sync.peers`、`sync.lastMergedSeq` |
 | ChangeLogEntry | 见 2.11                                                     | 已用：所有业务写入在同一事务追加指针                                                     |
 
 ### 2.11 ChangeLogEntry 变更指针（v3）
@@ -182,7 +182,13 @@
 - `syncMeta.deviceSeq` 只在事务内自增，禁止 UI 直接改。
 - v3 首次启动写 `syncMeta['changeLog.baseline'] = { schemaVersion: 3, startedAt, backfilled: false }`；
   已有数据**不补历史**，第一次导出仍是完整快照。
-- 追加型表（attempts/reviewLogs）当前不写指针，依靠整包快照传播。
+- 追加型表 `attempts`、`reviewLogs` 现在也写 create 指针（`createQuestion` 的首答、`addAttempt`、`recordReview`）；
+  应用时仍按 ID 去重追加，不参与内容冲突。`inboxItems` 暂无写入路径，仍只靠快照传播。
+- 增量同步状态（阶段 2B）：
+  - `sync.baseChecksum`：两台设备认可的公共基线校验和；
+  - `sync.baselineDirty`：恢复/示例重置/清空/合并后清理悬空引用等非指针写入置为 `true`，下次导出强制 snapshot；
+  - `sync.peers = { [deviceId]: { exportedSeq } }`：按对端记录已导出的本机 seq；
+  - `sync.lastMergedSeq = { [deviceId]: seq }`：已应用的对端 seq，用于幂等与缺口检测。
 
 ## 3. 关系
 
@@ -238,11 +244,21 @@ data.json      { 表名: 行数组 }
 README.txt     人读说明
 ```
 
-`formatVersion=1` 是完整备份，只允许整体恢复；`formatVersion=2` 是合并包，manifest 的 `format` 仍为 `study-desk-studybox`，UI 通过版本与「导入合并」入口区分。
+`formatVersion=1` 是完整备份，只允许整体恢复；`formatVersion=2` 是旧版合并包（仍可读取，按实体级完整对比）；`formatVersion=3` 是增量/快照合并包：
 
-校验顺序：ZIP 可解 → JSON 可解析 → format/formatVersion → schemaVersion ≤ 当前 → 全部已知表存在且为数组 → 记录数与 manifest 一致 → checksum（按 manifest 声明的算法）。任一失败不写库。SHA-256 优先用 `crypto.subtle`，不可用时用 `src/utils/sha256.ts` 纯 JS 实现，算法不降级；FNV 仅兼容旧包。
+```text
+manifest.json  格式/版本/schema/exportedAt/sourceDeviceId/recordCounts/checksum
+               mode(incremental|snapshot)/baseSnapshotChecksum/snapshotChecksum
+               changesFromSeq/changesToSeq/changeCount/ackSeq
+data.json      { records: { 实体: { id: 当前行 } }, tombstones: { 实体: [id] } }
+               records 不含 tombstone 行；删除时间以 changes 条目的 changedAt 为准
+changes.json   { entries: ChangeLogEntry[] }
+README.txt     人读说明
+```
 
-恢复：单事务 `clear()` 所有表 → `bulkPut()` → 恢复本机 `deviceId`。失败整体回滚。**不是合并**。合并走 `buildMergePreview` / `applyMerge`，仅支持 `formatVersion=2`。
+校验顺序：ZIP 可解 → JSON 可解析 → format/formatVersion → schemaVersion ≤ 当前 → 表名/记录数 → checksum（v3 覆盖 data.json + changes.json）。v3 只接受可同步表，`changeLog`/`syncMeta` 不得出现在 records 中。任一失败不写库。SHA-256 优先用 `crypto.subtle`，不可用时用 `src/utils/sha256.ts` 纯 JS 实现，算法不降级；FNV 仅兼容旧包。
+
+恢复：单事务 `clear()` 所有表 → `bulkPut()` → 恢复本机 `deviceId` → 标记同步基线失效（下次导出强制 snapshot）。失败整体回滚。**不是合并**。合并走 `buildMergePreview` / `applyMerge`，支持 v2 完整对比与 v3 增量/回退。
 
 ## 7. 数据安全要点
 

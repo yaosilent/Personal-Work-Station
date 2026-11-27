@@ -1,6 +1,6 @@
 # 任务清单、进度与优先级
 
-> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A（changeLog 写入契约）完成
+> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成
 > 图例：`[x]` 已完成并验证；`[~]` 已实现待验证/有已知限制；`[ ]` 未开始。
 > 每次迭代先改本文件，再写代码；完成项必须附验证方式。
 
@@ -22,8 +22,9 @@
 MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 → 学习记录 → 知识关联 → 错题/复习 → 统计 → `.studybox` 导出/恢复**；此前补上**合并包、AI 接口边界、跨午夜精确归账、组件/仓储/合并测试**；本轮修复**安装入口事件丢失**，并为快速切页增加触控与预加载缓解。用户已在 Android 真机完成安装、离线、锁屏计时、双设备合并与快速切页验收；合并包的 SHA-256 校验新增纯 JS 回退，局域网 HTTP 也能导入。
 自动化验证（阶段 1 后）：`typecheck` ✅、`lint` 0 error / 0 warning ✅、`test` 64 passed（14 files）✅、`build` ✅（入口 278.67 kB / gzip 89.68 kB，precache 31，路由已拆包）、390/1440px 无横向溢出 ✅、axe color-contrast 设置/复习页 0 violation（明暗各一次）✅。
 阶段 1 新增：PWA 更新提示（两次 build + preview 实测旧页收提示、刷新后 chunk 切换）、备份提醒（7 天/30 条阈值 + 3 天静默）、五页空/错/加载态与路由级重试、弹窗焦点管理与危险确认默认「取消」、任务 100 条分页 + 知识树按层展开 + memo、暗色对比度修正、lint 债清零、T-06–T-08 测试。
-尚未完成：changeLog 增量导出/增量合并（2B）、AI 生成能力接入主流程、部分 P1 体验项。
-阶段 2A 已完成 changeLog 写入契约：schema v3 指针表、`appendChange`、全部 mutating 仓储同事务接入、v3 基线标记；`services/sync.ts` 整包合并逻辑未改。
+尚未完成：AI 生成能力接入主流程、部分 P1 体验项。
+阶段 2A 已完成 changeLog 写入契约：schema v3 指针表、`appendChange`、全部 mutating 仓储同事务接入、v3 基线标记。
+阶段 2B 已完成 v3 增量合并包：attempts/reviewLogs 指针、基线校验和、增量导出/应用、seq 缺口回退、tombstone、幂等与单事务回滚；v1/v2 兼容；文档与测试已同步。
 
 ## 2. P0 — MVP 收尾（本迭代）
 
@@ -66,7 +67,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S1-07 | lint 债          | [x]  | `oxlint` 0 error / 0 warning；META 移 `ui/meta.ts`、`useToast` 移 `hooks/useToast.ts`、TreeRow `childNodes`、effect 初始化改 key/渲染期派生、`?? []` 改稳定常量                        |
 | S1-08 | 补测试 T-06–T-08 | [x]  | `questions.test`（2/3 倍与 60/120 上限、due 过滤）、`stats.test`/`domain/stats.test`（完成率/专注/正确率互不推导）、`sync.test`（空包/全冲突/父节点删除清理）                          |
 
-## 2B. 阶段 2A — changeLog 写入契约（本阶段）
+## 2B. 阶段 2A — changeLog 写入契约（已完成）
 
 > 约束：schema 只追加 v3、不清库；不改 UI；不改 `services/sync.ts` 合并逻辑；不引新依赖；不 push / 不改 tag。
 
@@ -77,6 +78,20 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S2A-03 | 仓储接入          | [x]  | subjects/knowledge/tasks/sessions/questions/reviewItems/plans/settings；软删除记 `delete`；Markdown 导入同事务；materials 暂无写入路径                    |
 | S2A-04 | 测试              | [x]  | `change-log.test.ts` 11 例：单条指针、事务回滚不落库、100 次写入 seq 连续、delete 记录、v2→v3 不丢记录、新库基线标记                                      |
 | S2A-05 | 文档与提交        | [x]  | `docs/data-model.md`（v3/指针表）、`docs/architecture.md`（ADR-012）、本文件、`CHANGELOG.md`；小步提交                                                    |
+
+## 2C. 阶段 2B — 增量合并包 v3（本阶段）
+
+> 约束：不改应用层合并算法语义；schema 不变；不引新依赖；不 push / 不改 tag；v1/v2 保持可读。
+
+| ID     | 任务                 | 状态 | 验收/验证                                                                                                                                                         |
+| ------ | -------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S2B-01 | attempts/reviewLogs 指针 | [x]  | `ChangeEntity` 增加两张表；`createQuestion` 首答、`addAttempt`、`recordReview` 同事务 appendChange；按 ID 追加，不产生冲突                                          |
+| S2B-02 | 同步状态与基线       | [x]  | 新增 `services/sync-state`：规范化快照校验和（排除 changeLog/syncMeta/设备本地 settings）、`sync.baseChecksum/baselineDirty/peers/lastMergedSeq`；恢复/示例/清空失效 |
+| S2B-03 | v3 包导出/读取       | [x]  | manifest/data/changes；增量只带变化；>5000 或基线失效改发 snapshot；v3 校验 data+changes；v1/v2 兼容读取                                                          |
+| S2B-04 | 增量应用与回退       | [x]  | 基线一致 + seq 连续 → 只应用 changes；否则回退实体级完整对比并提示；冲突默认跳过；tombstone 删除优先；单事务与幂等                                                 |
+| S2B-05 | UI 与日志            | [x]  | 「本次只需应用 N 条变更」/「基线不一致，已切换完整对比，共 N 个冲突」；控制台输出增量/回退路径                                                                     |
+| S2B-06 | 测试                 | [x]  | `sync-v3.test.ts` 9 例：双设备、冲突、tombstone、缺口、幂等、1000 条、重置强制快照、篡改拒绝、v2 兼容                                                              |
+| S2B-07 | 文档与提交           | [x]  | `sync-design.md`、`data-model.md`、`testing.md`、本文件、`CHANGELOG.md`；小步提交                                                                                  |
 
 ## 3. P1 — 下一迭代（稳定性与体验）
 
@@ -97,7 +112,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 
 | ID    | 任务                 | 依赖  | 说明                                                                                          |
 | ----- | -------------------- | ----- | --------------------------------------------------------------------------------------------- |
-| P2-01 | `.studybox` 增量合并 | P1-02 | 基础版：v2 合并包 + 实体级对比；两台真机往返通过；2A 已写 changeLog 指针，增量导出/合并仍待做 |
+| P2-01 | `.studybox` 增量合并 | P1-02 | ✅ v3 已做：changeLog 指针增量、基线校验、seq 缺口回退、tombstone、幂等；changeLog 裁剪未定 |
 | P2-02 | 冲突人工选择         | P2-01 | ✅ 已做：冲突逐项保留/采用/跳过，默认跳过                                                     |
 | P2-03 | AI provider adapter  | —     | ✅ 已做：Mock + OpenAI 兼容、BYOK、CORS 错误分流、最小上下文                                  |
 | P2-04 | AI 解析 Markdown     | P2-03 | 结果必须预览确认，失败回退确定性解析                                                          |
@@ -118,7 +133,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | M3 知识中心             | [x]  | 树/移动/搜索/多对多                                            |
 | M4 错题/复习/统计       | [x]  | 基础版，非 FSRS                                                |
 | M5 备份恢复             | [x]  | 整体替换，非合并                                               |
-| M6 双设备合并/冲突      | [~]  | 基础版：两台真机合并往返通过；changeLog 增量未做               |
+| M6 双设备合并/冲突      | [x]  | v3 增量 + 整包降级；手机/PC 真机往返基础版通过；增量路径待真机复核                           |
 | M7 AI                   | [~]  | 基础版：adapter + Mock/BYOK + 设置页；未接计划/出题/归因主流程 |
 
 ## 6. 本轮验证记录
@@ -126,9 +141,9 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | 检查       | 命令/方式                                 | 结果                                                                        |
 | ---------- | ----------------------------------------- | --------------------------------------------------------------------------- |
 | 类型       | `npm run typecheck`                       | 通过                                                                        |
-| Lint       | `npm run lint`                            | 0 error / 26 warning（见 pitfalls）                                         |
-| 单测       | `npm test -- --run`                       | 10 files / 45 tests passed                                                  |
-| 构建       | `npm run build`                           | 2312 modules；入口 JS 275.49 kB（gzip 88.78 kB）；CSS 28.38 kB；precache 31 |
+| Lint       | `npm run lint`                            | 0 error / 0 warning                                                         |
+| 单测       | `npm test -- --run`                       | 16 files / 84 tests passed                                                  |
+| 构建       | `npm run build`                           | 2324 modules；入口 JS 278.67 kB（gzip 89.68 kB）；CSS 28.38 kB；precache 31 |
 | 桌面布局   | Headless Chrome 1440×1000                 | 正常；暗色令牌生效                                                          |
 | 手机布局   | CDP 320/360/390/430/768/1024              | 全部无横向溢出；390 触控目标均 ≥44px                                        |
 | 路由       | 五个路由 + 404                            | lazy chunk 正常加载；无 console error                                       |
@@ -141,7 +156,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 
 ## 7. 下一步建议（按顺序）
 
-1. 阶段 2A 的 changeLog 写入契约已完成；下一步（2B）做增量导出与增量合并，保留整包路径作为降级。
+1. 阶段 2B 的 v3 增量合并包已完成；下一步可做真机增量往返复核，或进入阶段 3（AI 生成能力接入）。
 2. AI 生成能力接入：计划解析预览、出题、错题归因；全部需人工确认，不自动写掌握度。
 3. 补弹窗焦点管理、复习间隔上限与统计口径测试（T-06/T-07/T-08）。
 4. 备份提醒 / PWA 更新提示等低优先级体验项。

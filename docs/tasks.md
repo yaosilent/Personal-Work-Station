@@ -135,7 +135,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S5-02 | Pages CI         | [x]  | `.github/workflows/pages.yml`：`main` 推送 → `npm ci` → typecheck/lint/test/build → upload-pages-artifact → deploy-pages；权限 `pages:write`/`id-token:write`；并发组避免半更新 |
 | S5-03 | 仓库卫生         | [x]  | `.gitignore` 增加 `.trae-html-share-packages/`；`dist/`、`*.studybox` 继续忽略                                                                 |
 | S5-04 | 发布运维文档     | [x]  | `docs/deployment.md`：发布流程、Pages 设置、回滚（revert / re-run）、每周备份与升级前强制导出、两份保留且一份在项目外、发布前无 Key 核查；README 同步 |
-| S5-05 | 版本与推送       | [ ]  | 四项校验全绿后打 annotated tag `v0.2.0`，push `main` 与 tag；`v0.1.0` 保持只读                                                               |
+| S5-05 | 版本与推送       | [x]  | 四项校验全绿后打 annotated tag `v0.2.0`，push `main` 与 tag；`v0.1.0` 保持只读                                                               |
 
 ## 3. P1 — 下一迭代（稳定性与体验）
 

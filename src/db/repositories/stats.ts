@@ -86,22 +86,66 @@ export async function getKnowledgeBreakdown(): Promise<KnowledgeBreakdown> {
 }
 
 /** 某知识点是否有足够测试证据；没有就返回 null，不编造分数。 */
-export async function getKnowledgeEvidence(knowledgeId: string): Promise<{
+export interface KnowledgeEvidenceAttempt {
+  id: string
+  questionId: string
+  questionContent: string
+  isCorrect: boolean
+  createdAt: number
+}
+
+export interface KnowledgeEvidence {
   attempts: number
-  correctRate: number | null
-} | null> {
+  correct: number
+  correctRate: number
+  wrongQuestionCount: number
+  lastReviewedAt: number | null
+  recentAttempts: KnowledgeEvidenceAttempt[]
+}
+
+export async function getKnowledgeEvidence(
+  knowledgeId: string,
+): Promise<KnowledgeEvidence | null> {
   const questions = await db.questions
     .where('knowledgeIds')
     .equals(knowledgeId)
     .filter((question) => question.deletedAt === null)
     .toArray()
   if (questions.length === 0) return null
-  const ids = new Set(questions.map((question) => question.id))
-  const attempts = await db.attempts.toArray()
-  const relevant = attempts.filter(
-    (attempt) => ids.has(attempt.questionId) && attempt.isCorrect !== null,
-  )
-  if (relevant.length === 0) return null
-  const correct = relevant.filter((attempt) => attempt.isCorrect).length
-  return { attempts: relevant.length, correctRate: correct / relevant.length }
+
+  const ids = questions.map((question) => question.id)
+  const [attempts, reviewItems] = await Promise.all([
+    db.attempts.where('questionId').anyOf(ids).toArray(),
+    db.reviewItems.where('targetId').anyOf(ids).toArray(),
+  ])
+  const graded = attempts
+    .filter((attempt) => attempt.isCorrect !== null)
+    .sort((a, b) => b.createdAt - a.createdAt)
+  if (graded.length === 0) return null
+
+  const contentById = new Map(questions.map((question) => [question.id, question.content]))
+  const correct = graded.filter((attempt) => attempt.isCorrect).length
+  const lastReviewedAt =
+    reviewItems.reduce(
+      (latest, item) =>
+        item.deletedAt === null && item.lastReviewedAt !== null
+          ? Math.max(latest, item.lastReviewedAt)
+          : latest,
+      0,
+    ) || null
+
+  return {
+    attempts: graded.length,
+    correct,
+    correctRate: correct / graded.length,
+    wrongQuestionCount: questions.length,
+    lastReviewedAt,
+    recentAttempts: graded.slice(0, 5).map((attempt) => ({
+      id: attempt.id,
+      questionId: attempt.questionId,
+      questionContent: contentById.get(attempt.questionId) ?? '',
+      isCorrect: attempt.isCorrect === true,
+      createdAt: attempt.createdAt,
+    })),
+  }
 }

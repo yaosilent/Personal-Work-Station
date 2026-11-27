@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAllTables, db } from '@/db/db'
-import { createQuestion, getQuestionStats } from '@/db/repositories/questions'
+import {
+  addAttempt,
+  createQuestion,
+  getQuestionStats,
+  recordReview,
+} from '@/db/repositories/questions'
 import { finishFocusSession, startFocusSession } from '@/db/repositories/sessions'
-import { getFocusSummary } from '@/db/repositories/stats'
+import { getFocusSummary, getKnowledgeEvidence } from '@/db/repositories/stats'
 import { addDaysKey, todayKey } from '@/utils/date'
 
 let now = 0
@@ -65,5 +70,62 @@ describe('T-07 统计口径互不推导', () => {
     const focus = await getFocusSummary(7, '2026-11-26')
     expect(focus.totalSeconds).toBe(0)
     expect(focus.sessionCount).toBe(0)
+  })
+})
+
+describe('知识点证据', () => {
+  const newQuestion = (knowledgeIds: string[], content: string) =>
+    createQuestion({
+      subjectId: null,
+      knowledgeIds,
+      content,
+      userAnswer: '',
+      correctAnswer: '答案',
+      explanation: '',
+      errorType: 'concept',
+      source: '',
+      dueDate: addDaysKey(todayKey(), 1),
+    })
+
+  it('没有关联题目或没有已判定作答时返回 null', async () => {
+    expect(await getKnowledgeEvidence('missing')).toBeNull()
+
+    const question = await newQuestion(['kn-1'], '栈的特点？')
+    await db.attempts.clear()
+    await db.attempts.add({
+      id: 'attempt_ungraded',
+      questionId: question.id,
+      answer: '',
+      isCorrect: null,
+      durationSeconds: null,
+      createdAt: now,
+    })
+    expect(await getKnowledgeEvidence('kn-1')).toBeNull()
+  })
+
+  it('聚合正确率、次数、错题数、最近复习与最近 5 次作答', async () => {
+    const first = await newQuestion(['kn-1'], '栈的特点？')
+    await newQuestion(['kn-1'], '队列的特点？')
+    await db.attempts.clear()
+
+    for (const isCorrect of [true, false, true, false, true, true]) {
+      now += 1000
+      await addAttempt(first.id, { answer: 'x', isCorrect })
+    }
+
+    const evidence = await getKnowledgeEvidence('kn-1')
+    expect(evidence).not.toBeNull()
+    expect(evidence?.attempts).toBe(6)
+    expect(evidence?.correct).toBe(4)
+    expect(evidence?.correctRate).toBeCloseTo(4 / 6)
+    expect(evidence?.wrongQuestionCount).toBe(2)
+    expect(evidence?.recentAttempts).toHaveLength(5)
+    expect(evidence?.recentAttempts[0]).toMatchObject({ isCorrect: true })
+    expect(evidence?.lastReviewedAt).toBeNull()
+
+    const item = await db.reviewItems.where('targetId').equals(first.id).first()
+    await recordReview(item!.id, 'ok')
+    const reviewed = await getKnowledgeEvidence('kn-1')
+    expect(reviewed?.lastReviewedAt).not.toBeNull()
   })
 })

@@ -28,6 +28,7 @@ import { KnowledgeDialog, type ParentOption } from '@/features/knowledge/Knowled
 import { buildChildrenMap, buildKnowledgeForest, collectDescendantIds } from '@/features/knowledge/tree'
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import { AiQuestionDialog } from '@/features/knowledge/AiQuestionDialog'
+import { KnowledgeEvidencePanel } from '@/features/knowledge/KnowledgeEvidencePanel'
 import type { KnowledgeNode, Subject } from '@/types/domain'
 
 const EMPTY_SUBJECTS: Subject[] = []
@@ -117,6 +118,8 @@ function NodeDetail({
           归档
         </button>
       </div>
+
+      <KnowledgeEvidencePanel knowledgeId={node.id} />
     </div>
   )
 }

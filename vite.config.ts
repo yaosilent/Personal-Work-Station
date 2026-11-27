@@ -4,8 +4,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// GitHub Pages 项目页需要仓库名前缀（/Personal-Work-Station/）。
+// 用环境变量注入，本地与局域网不设置时保持根路径 `/`，避免把部署路径写死。
+const basePath = process.env.APP_BASE_PATH ?? '/'
+
 // https://vite.dev/config/
 export default defineConfig({
+  base: basePath,
   plugins: [
     react(),
     VitePWA({

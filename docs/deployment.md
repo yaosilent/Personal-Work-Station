@@ -41,6 +41,9 @@
 3. 若首次部署停在等待审批，检查 **Settings → Environments → github-pages** 的部署分支规则。
 4. 仓库需为公开（Public），或账号具备私有仓库 Pages 权限；当前为 Public。
 
+> 注意：在完成第 2 步之前，首次推送会让工作流在 **Configure Pages** 步骤失败（build 阶段的四项校验仍会通过）。
+> 设置好 Source 后，到 **Actions → 最近一次运行 → Re-run all jobs** 即可完成首次发布；之后每次推送自动部署。
+
 ## 4. 回滚到上一版
 
 优先用「代码回滚 + 重新部署」，保留完整历史：

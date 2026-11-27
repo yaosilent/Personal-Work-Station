@@ -108,6 +108,18 @@ export async function updateQuestion(id: string, draft: QuestionDraft): Promise<
   return next
 }
 
+/** 只更新错误类型，保留用户答案、正文与解析；AI 建议必须经用户确认后调用。 */
+export async function updateQuestionErrorType(id: string, errorType: ErrorType): Promise<Question> {
+  const existing = await getQuestion(id)
+  if (!existing) throw new AppError('错题不存在或已删除')
+  const next: Question = { ...existing, errorType, updatedAt: Date.now() }
+  await db.transaction('rw', db.questions, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.questions.put(next)
+    await appendChange(tx, 'questions', next.id, 'update')
+  })
+  return next
+}
+
 export async function softDeleteQuestion(id: string): Promise<void> {
   const now = Date.now()
   await db.transaction('rw', db.questions, db.reviewItems, ...CHANGE_LOG_TABLES, async (tx) => {

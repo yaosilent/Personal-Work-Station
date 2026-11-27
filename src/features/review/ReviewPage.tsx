@@ -9,6 +9,7 @@ import {
   Clock,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { EmptyState, KnowledgeStatusBadge } from '@/components/ui/StatusBadge'
@@ -25,7 +26,9 @@ import {
 } from '@/db/repositories/questions'
 import { listSubjects } from '@/db/repositories/subjects'
 import { QuestionDialog } from '@/features/review/QuestionDialog'
+import { AiErrorAttributionDialog } from '@/features/review/AiErrorAttributionDialog'
 import { formatDateLabel, todayKey } from '@/utils/date'
+import type { Question } from '@/types/domain'
 
 const RESULT_OPTIONS = [
   { value: 'hard', label: '困难', hint: '明天再来' },
@@ -39,6 +42,7 @@ export function ReviewPage() {
   const { busy: deleting, run: runDelete } = useAsyncAction()
   const today = todayKey()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [attributionQuestion, setAttributionQuestion] = useState<Question | null>(null)
 
   const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
   const nodes = nodesQuery ?? []
@@ -286,6 +290,14 @@ export function ReviewPage() {
                     </span>
                     <button
                       type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setAttributionQuestion(question)}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      AI 归因
+                    </button>
+                    <button
+                      type="button"
                       className="icon-btn danger"
                       aria-label="删除错题"
                       onClick={() => void handleDelete(question.id, question.content)}
@@ -310,6 +322,13 @@ export function ReviewPage() {
         key={dialogOpen ? 'open' : 'closed'}
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
+      />
+
+      <AiErrorAttributionDialog
+        key={attributionQuestion?.id ?? 'closed'}
+        open={Boolean(attributionQuestion)}
+        question={attributionQuestion}
+        onClose={() => setAttributionQuestion(null)}
       />
     </>
   )

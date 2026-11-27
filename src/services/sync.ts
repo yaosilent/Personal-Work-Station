@@ -603,8 +603,8 @@ export async function applyMerge(
   return result
 }
 
-/** 合并后修正失效的科目/知识点引用，返回被改写的行数。 */
-async function cleanupDanglingRelations(now: number): Promise<number> {
+/** 清理失效的科目/知识点引用，返回被改写的行数。合并与整体恢复共用。 */
+export async function cleanupDanglingRelations(now: number): Promise<number> {
   const [subjects, nodes, tasks, questions] = await Promise.all([
     db.subjects.toArray(),
     db.knowledgeNodes.toArray(),

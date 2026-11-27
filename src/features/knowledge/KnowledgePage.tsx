@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
+  AlertTriangle,
   BookOpen,
   ChevronRight,
   FolderPlus,
@@ -23,38 +24,13 @@ import {
 } from '@/db/repositories/knowledge'
 import { listSubjects, softDeleteSubject } from '@/db/repositories/subjects'
 import { KnowledgeDialog, type ParentOption } from '@/features/knowledge/KnowledgeDialog'
+import { buildChildrenMap, buildKnowledgeForest, collectDescendantIds } from '@/features/knowledge/tree'
 import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import type { KnowledgeNode, Subject } from '@/types/domain'
 
 const EMPTY_SUBJECTS: Subject[] = []
 const EMPTY_NODES: KnowledgeNode[] = []
 const SEARCH_RESULT_LIMIT = 100
-
-function buildChildrenMap(nodes: KnowledgeNode[]) {
-  const map = new Map<string | null, KnowledgeNode[]>()
-  for (const node of nodes) {
-    const siblings = map.get(node.parentId) ?? []
-    siblings.push(node)
-    map.set(node.parentId, siblings)
-  }
-  for (const siblings of map.values()) {
-    siblings.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
-  }
-  return map
-}
-
-function collectDescendantIds(nodeId: string, children: Map<string | null, KnowledgeNode[]>) {
-  const ids = new Set<string>()
-  const queue = [nodeId]
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    for (const child of children.get(current) ?? []) {
-      ids.add(child.id)
-      queue.push(child.id)
-    }
-  }
-  return ids
-}
 
 interface NodeDetailProps {
   node: KnowledgeNode
@@ -201,6 +177,14 @@ const TreeRow = memo(function TreeRow({
           >
             <Pencil size={14} />
           </button>
+          <button
+            type="button"
+            className="icon-btn danger"
+            aria-label={`归档“${node.title}”`}
+            onClick={() => onDelete(node)}
+          >
+            <Trash2 size={14} />
+          </button>
         </div>
       </div>
 
@@ -272,7 +256,7 @@ export function KnowledgePage() {
     [nodes, currentSubjectId],
   )
   const children = useMemo(() => buildChildrenMap(subjectNodes), [subjectNodes])
-  const roots = useMemo(() => children.get(null) ?? EMPTY_NODES, [children])
+  const { roots, orphanIds } = useMemo(() => buildKnowledgeForest(subjectNodes), [subjectNodes])
   const parentById = useMemo(
     () => new Map(nodes.map((node) => [node.id, node.parentId])),
     [nodes],
@@ -593,6 +577,14 @@ export function KnowledgePage() {
                   <p className="field-hint" style={{ marginBottom: 12 }}>
                     {activeSubject.description}
                   </p>
+                )}
+
+                {orphanIds.size > 0 && (
+                  <div className="banner" role="status">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    检测到 {orphanIds.size} 个知识点的上级已归档或不在当前科目，已临时显示为顶层；
+                    可编辑重新指定上级，或归档它们。
+                  </div>
                 )}
 
                 {renderSubjectTree()}

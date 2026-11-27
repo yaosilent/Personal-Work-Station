@@ -13,6 +13,7 @@ import {
   type PeerSyncStates,
   type SeqMap,
 } from '@/services/sync-state'
+import { cleanupDanglingRelations } from '@/services/sync'
 import { toDateKey } from '@/utils/date'
 import { AppError } from '@/utils/errors'
 import { sha256Hex } from '@/utils/sha256'
@@ -342,6 +343,8 @@ export async function restoreStudyBox(bundle: StudyBoxBundle): Promise<void> {
     }
     // 恢复的是数据，不是设备身份；保留本机 deviceId，避免后续同步误判。
     await db.syncMeta.put({ key: 'deviceId', value: deviceId, updatedAt: Date.now() })
+    // 备份可能包含「父级已归档、子节点仍活」的坏树，恢复时一并清掉，避免知识页出现隐形孤儿。
+    await cleanupDanglingRelations(Date.now())
     // 整包替换不经过 changeLog，基线失效：下次导出强制 snapshot。
     await invalidateSyncBaselineInTx(tx)
   })

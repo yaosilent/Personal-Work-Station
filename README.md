@@ -2,7 +2,7 @@
 
 移动端优先、Local-first 的个人学习工作台。把「计划 → 任务 → 真实专注 → 知识点 → 测试/错题证据 → 复习」串成一个闭环，数据只保存在当前设备的浏览器里。
 
-> 当前版本：`0.1.0`（MVP 可运行）。完整需求见 [docs/requirements.md](docs/requirements.md)，协作约束见 [AGENTS.md](AGENTS.md)。
+> 当前版本：`0.2.0`。在线使用：<https://yaosilent.github.io/Personal-Work-Station/>（HTTPS，可安装、离线、更新）。完整需求见 [docs/requirements.md](docs/requirements.md)，协作约束见 [AGENTS.md](AGENTS.md)，发布流程见 [docs/deployment.md](docs/deployment.md)。
 
 ## 现在能做什么
 
@@ -40,10 +40,20 @@ npm run log -- "完成 xxx"   # 向 CHANGELOG 追加一条迭代记录
 
 首次打开是空状态，可点「载入示例数据」体验完整闭环；示例数据只允许在空库时载入，之后可在「我的 → 危险操作」清空。
 
+### 在线使用与部署
+
+线上站点由 GitHub Pages 托管，`main` 分支推送后由 GitHub Actions 自动构建部署：
+
+- 地址：<https://yaosilent.github.io/Personal-Work-Station/>
+- 构建子路径由 `APP_BASE_PATH=/Personal-Work-Station/` 注入；本地与局域网构建仍为 `/`。
+- 首次部署需在仓库 **Settings → Pages** 把 **Source** 选为 **GitHub Actions**。
+- 发布、回滚、备份纪律与安全核查见 [docs/deployment.md](docs/deployment.md)。
+
 ### 安装为 PWA
 
 安装只会在**安全上下文**出现：`https://` 或 `http://localhost`。用 `http://192.168.x.x` 这类局域网 IP 打开时，浏览器不会提供安装，也不会启用 Service Worker。
 
+- **手机在线使用**：直接打开上面的 HTTPS 地址即可安装、离线与更新，不需要连接电脑。
 - **电脑 Chrome**：地址栏的安装图标可能被浏览器隐藏。点右上角 `⋮` → “投射、保存和分享” → “安装页面为应用”。应用内「我的 → 安装到设备」在浏览器允许时会出现安装按钮。
 - **安卓**：用 Chrome 打开，`⋮` → “安装应用”。夸克等浏览器可能只创建桌面快捷方式，不支持独立安装与离线。
 - **安卓 + 本机 localhost**：`adb reverse tcp:4173 tcp:4173` 后，手机 Chrome 打开 `http://localhost:4173`，即可安装与离线。
@@ -83,8 +93,8 @@ scripts/          图标生成、CHANGELOG 追加
 
 ## 当前边界
 
-- 同步是**文件包合并**，不是后台/实时同步；没有 changeLog 增量，包大时整包对比。
-- AI 只提供 provider 边界、Mock 与聊天补全调用，尚未接入「AI 解析计划 / 出题 / 归因」主流程。
+- 同步是**文件包合并**，不是后台/实时同步；v3 起支持 changeLog 增量包，基线不一致或 seq 缺口时自动回退整包对比。
+- AI 已接入「解析计划 / 出题 / 错题归因」建议流程，全部需要人工逐条确认；不自动写任务、复习或掌握度。
 - 不含 FSRS、通知/后台计时、OCR、番茄 ToDo 联动。
 - 通知与后台属于渐进增强；计时的正确性只依赖时间戳，不依赖页面常开。
 - Android Chrome 真机已通过安装、离线、锁屏计时、双设备合并包往返与快速切页；HarmonyOS 平板未单独验证。
@@ -102,4 +112,5 @@ scripts/          图标生成、CHANGELOG 追加
 | [docs/architecture.md](docs/architecture.md)                   | 分层、关键决策、目录职责          |
 | [docs/data-model.md](docs/data-model.md)                       | 实体、索引、迁移规则              |
 | [docs/testing.md](docs/testing.md)                             | 测试策略、用例与手工验收          |
+| [docs/deployment.md](docs/deployment.md)                       | Pages 发布、回滚、备份与安全核查  |
 | [AGENTS.md](AGENTS.md)                                         | AI/人类协作者的操作约束与完成定义 |

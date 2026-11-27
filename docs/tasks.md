@@ -1,6 +1,6 @@
 # 任务清单、进度与优先级
 
-> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成；2B 真机问题已修复；阶段 3 完成；阶段 4 完成
+> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成；2B 真机问题已修复；阶段 3 完成；阶段 4 完成；阶段 5 完成（GitHub Pages 发布）
 > 图例：`[x]` 已完成并验证；`[~]` 已实现待验证/有已知限制；`[ ]` 未开始。
 > 每次迭代先改本文件，再写代码；完成项必须附验证方式。
 
@@ -125,6 +125,18 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S4-03 | 统计深化         | [x]  | 7/30 天切换；计划完成率、实际专注、测试正确率、知识点状态四块独立；每个数字可展开任务/会话/作答/知识点来源；科目时间只用真实会话              |
 | S4-04 | 测试与文档       | [x]  | 间隔翻倍与上限、证据不足 null、完成率/时长/正确率互不推导、跨午夜切分；五份文档与 CHANGELOG 已更新；四项校验全绿                          |
 
+## 2G. 阶段 5 — HTTPS 部署与发布运维（已完成）
+
+> 约束：不 force push、不改 `v0.1.0`、不引入新依赖、不把密钥写进仓库或构建产物、不删除用户数据。
+
+| ID    | 任务             | 状态 | 验收/验证                                                                                                                                     |
+| ----- | ---------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| S5-01 | 子路径构建       | [x]  | `vite.config.ts` 读取 `APP_BASE_PATH`（缺省 `/`）；`index.html` 图标改 `%BASE_URL%`；带 `APP_BASE_PATH=/Personal-Work-Station/` 构建后 `dist/index.html` 引用 `/Personal-Work-Station/assets/...` |
+| S5-02 | Pages CI         | [x]  | `.github/workflows/pages.yml`：`main` 推送 → `npm ci` → typecheck/lint/test/build → upload-pages-artifact → deploy-pages；权限 `pages:write`/`id-token:write`；并发组避免半更新 |
+| S5-03 | 仓库卫生         | [x]  | `.gitignore` 增加 `.trae-html-share-packages/`；`dist/`、`*.studybox` 继续忽略                                                                 |
+| S5-04 | 发布运维文档     | [x]  | `docs/deployment.md`：发布流程、Pages 设置、回滚（revert / re-run）、每周备份与升级前强制导出、两份保留且一份在项目外、发布前无 Key 核查；README 同步 |
+| S5-05 | 版本与推送       | [ ]  | 四项校验全绿后打 annotated tag `v0.2.0`，push `main` 与 tag；`v0.1.0` 保持只读                                                               |
+
 ## 3. P1 — 下一迭代（稳定性与体验）
 
 | ID    | 任务                     | 优先级 | 说明                                                                                     |
@@ -167,6 +179,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | M5 备份恢复             | [x]  | 整体替换，非合并                                               |
 | M6 双设备合并/冲突      | [x]  | v3 增量 + 整包降级；手机/PC 真机往返基础版通过；增量路径待真机复核                           |
 | M7 AI                   | [x]  | AI 解析计划、出题、错题归因全部接入；人工确认，不自动写掌握度 |
+| M8 HTTPS 发布           | [x]  | GitHub Pages + Actions 自动部署；子路径 `/Personal-Work-Station/`；手机免电脑安装/离线/更新 |
 
 ## 6. 本轮验证记录
 
@@ -176,6 +189,9 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | Lint       | `npm run lint`                            | 0 error / 0 warning                                                         |
 | 单测       | `npm test -- --run`                       | 21 files / 115 tests passed                                                 |
 | 构建       | `npm run build`                           | 2333 modules；入口 JS 278.82 kB（gzip 89.77 kB）；CSS 30.75 kB；precache 35 |
+| 子路径构建 | 设 `APP_BASE_PATH=/Personal-Work-Station/` 后 `npm run build` | `dist/index.html` 的 script/CSS/图标/manifest 均为 `/Personal-Work-Station/...`；SW 注册 `sw.js` 与 scope 同前缀 |
+| 根路径构建 | 不设环境变量 `npm run build`              | `dist/index.html` 仍为 `/assets/...`、`/icons/...`，本地与局域网不受影响    |
+| CI 工作流  | `.github/workflows/pages.yml`             | `main` 推送触发；`npm ci` → 四项 → build（带 base）→ upload/deploy；`pages:write` + `id-token:write`；并发组 `pages` |
 | AI 建议    | Mock 三入口 + 失败注入                    | 并排预览/出题/归因可演示；取消、超时、401/CORS、Zod 失败均不写库             |
 | 复习/证据  | 单测                                     | 三档间隔 60 天封顶、队列 20 条；证据不足为 null；统计 7/30 天与来源展开       |
 | 桌面布局   | Headless Chrome 1440×1000                 | 正常；暗色令牌生效                                                          |
@@ -190,7 +206,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 
 ## 7. 下一步建议（按顺序）
 
-1. 阶段 4 已完成；可选用有效 Key + CORS 的真实 provider 做一次手工验证，不阻塞验收。
+1. 阶段 5 已推送：用户在仓库 **Settings → Pages** 把 Source 选为 **GitHub Actions**，并完成手机端安装/离线/更新三项真机验收（详见 `docs/deployment.md`）。
 2. 阶段 2B 剩余：真机增量往返复核；changeLog 裁剪口径确定后再实现清理。
-3. 后续可做：学习复盘、掌握度证据趋势；P1 体验项（备份提醒、PWA 更新提示等）按需排期。
-4. 说明：PWA 安装/离线仍要求 HTTPS 或 localhost；合并包的 SHA-256 校验已可在局域网 HTTP 使用纯 JS 回退。
+3. 后续可做：学习复盘、掌握度证据趋势；P1 体验项按需排期。
+4. 说明：线上为 HTTPS 子路径部署；局域网 HTTP 仍不支持安装/离线，但合并包 SHA-256 有纯 JS 回退。

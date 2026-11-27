@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Pause, Play, Square } from 'lucide-react'
 import {
@@ -8,16 +8,18 @@ import {
   startFocusSession,
 } from '@/db/repositories/sessions'
 import { getDefaultFocusMinutes } from '@/db/repositories/settings'
+import { listSubjects } from '@/db/repositories/subjects'
 import { getTask } from '@/db/repositories/tasks'
 import { DEFAULT_FOCUS_MINUTES, FOCUS_PRESETS } from '@/config'
 import { useToast } from '@/hooks/useToast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import type { FocusTimerState } from '@/hooks/useFocusTimer'
 import { formatClock, formatMinutes } from '@/utils/date'
-import type { Task } from '@/types/domain'
+import type { Subject, Task } from '@/types/domain'
 
 const RADIUS = 80
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+const EMPTY_SUBJECTS: Subject[] = []
 
 interface FocusCardProps {
   timer: FocusTimerState
@@ -29,9 +31,15 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
   const { busy, run } = useAsyncAction()
   const [targetOverride, setTargetOverride] = useState<number | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState('')
+  const [selectedSubjectId, setSelectedSubjectId] = useState('')
   const finishingRef = useRef(false)
 
   const savedDefault = useLiveQuery(() => getDefaultFocusMinutes(), [])
+  const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
+  const subjectById = useMemo(
+    () => new Map(subjects.map((subject) => [subject.id, subject])),
+    [subjects],
+  )
   const session = timer.session ?? null
   const sessionTask = useLiveQuery(
     () => (session?.taskId ? getTask(session.taskId) : Promise.resolve(null)),
@@ -58,12 +66,16 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
   const availableTasks = tasks.filter(
     (task) => task.status === 'todo' || task.status === 'doing',
   )
+  const activeSubjectName = session?.subjectId
+    ? (subjectById.get(session.subjectId)?.name ?? '未分类')
+    : '未分类'
 
   const handleStart = () =>
     run(async () => {
       try {
         await startFocusSession({
           taskId: selectedTaskId || null,
+          subjectId: selectedTaskId ? null : selectedSubjectId || null,
           targetMinutes,
         })
         toast(`开始专注 ${targetMinutes} 分钟`)
@@ -148,6 +160,10 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
             <p className="focus-task">
               {activeTask ? activeTask.title : '自由专注'}
             </p>
+            <p className="field-hint" style={{ textAlign: 'center' }}>
+              科目：{activeSubjectName}
+              {activeSubjectName === '未分类' && ' · 本次会按「未分类」计入时长'}
+            </p>
           </div>
 
           <div className="focus-controls">
@@ -202,6 +218,29 @@ export function FocusCard({ timer, tasks }: FocusCardProps) {
               ))}
             </select>
           </div>
+
+          {selectedTaskId ? (
+            <p className="field-hint">科目会跟随所选任务；任务没有科目时按「未分类」计入。</p>
+          ) : (
+            <div className="field">
+              <label className="field-label" htmlFor="focus-subject">
+                科目（可选）
+              </label>
+              <select
+                id="focus-subject"
+                className="select"
+                value={selectedSubjectId}
+                onChange={(event) => setSelectedSubjectId(event.target.value)}
+              >
+                <option value="">未分类（不指定科目）</option>
+                {subjects.map((subject) => (
+                  <option key={subject.id} value={subject.id}>
+                    {subject.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="field">
             <span className="field-label">专注时长</span>

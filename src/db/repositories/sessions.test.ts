@@ -10,6 +10,8 @@ import {
   sumFocusSecondsForDay,
   sumFocusSecondsIncludingActive,
 } from '@/db/repositories/sessions'
+import { createSubject } from '@/db/repositories/subjects'
+import { createTask } from '@/db/repositories/tasks'
 
 const at = (month: number, day: number, hour: number, minute: number) =>
   new Date(2026, month - 1, day, hour, minute, 0, 0).getTime()
@@ -97,5 +99,39 @@ describe('focus session repository', () => {
     await pauseFocusSession((await findActiveSession())!.id)
     now = at(11, 27, 0, 40)
     expect(await sumFocusSecondsIncludingActive('2026-11-27')).toBe(20 * 60)
+  })
+
+  it('uses the explicit subject for free focus and falls back to 未分类 when none applies', async () => {
+    const subject = await createSubject({ name: '数学一', color: '#3a5f8a', description: '' })
+
+    const withSubject = await startFocusSession({
+      subjectId: subject.id,
+      targetMinutes: 25,
+    })
+    expect(withSubject.subjectId).toBe(subject.id)
+    now += 60_000
+    await finishFocusSession(withSubject.id)
+
+    const uncategorized = await startFocusSession({ targetMinutes: 25 })
+    expect(uncategorized.subjectId).toBeNull()
+    expect(uncategorized.taskId).toBeNull()
+  })
+
+  it('inherits the task subject when the caller does not override it', async () => {
+    const subject = await createSubject({ name: '数据结构', color: '#2f5d50', description: '' })
+    const task = await createTask({
+      title: '复习遍历',
+      description: '',
+      subjectId: subject.id,
+      date: null,
+      startTime: null,
+      estimatedMinutes: 25,
+      priority: 'medium',
+      knowledgeIds: [],
+    })
+
+    const started = await startFocusSession({ taskId: task.id, targetMinutes: 25 })
+    expect(started.subjectId).toBe(subject.id)
+    expect(started.taskId).toBe(task.id)
   })
 })

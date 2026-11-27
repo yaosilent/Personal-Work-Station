@@ -240,9 +240,9 @@ export function StatsPanel() {
       </div>
 
       <div className="subject-block">
-        <p className="analytics-label">科目时间分配</p>
+        <p className="analytics-label">各科目区间总时长</p>
         <p className="field-hint">
-          只统计真实专注会话的实际时长，不用任务预计时长；跨午夜按区间切分。
+          只统计真实专注会话的实际时长，不用任务预计时长；跨午夜按区间切分，未指定科目的会话归「未分类」。
         </p>
         {focus && focus.bySubject.length > 0 ? (
           <div className="subject-bars">

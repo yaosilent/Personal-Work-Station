@@ -1,5 +1,5 @@
-import { db } from '@/db/db'
-import { getSessionSecondsWithinRange } from '@/db/repositories/sessions'
+﻿import { db } from '@/db/db'
+import { getSessionSecondsWithinRange } from '@/domain/focus'
 import { addDaysKey, timestampRangeOfDay, todayKey } from '@/utils/date'
 import type { ISODate, KnowledgeStatus, Task, TaskStatus } from '@/types/domain'
 
@@ -65,7 +65,7 @@ export async function getFocusSummary(days = 7, end = todayKey()): Promise<Focus
     const subject = key ? subjectById.get(key) : undefined
     const current = buckets.get(key) ?? {
       subjectId: key,
-      name: subject?.name ?? '未分科目',
+      name: subject?.name ?? '未分类',
       color: subject?.color ?? '#8a8578',
       seconds: 0,
     }
@@ -75,7 +75,7 @@ export async function getFocusSummary(days = 7, end = todayKey()): Promise<Focus
       id: session.id,
       taskId: session.taskId,
       subjectId: key,
-      subjectName: subject?.name ?? '未分科目',
+      subjectName: subject?.name ?? '未分类',
       seconds,
       startedAt: session.startedAt,
       endedAt: session.endedAt ?? Date.now(),

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+﻿import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, Sparkles } from 'lucide-react'
 import { useToast } from '@/hooks/useToast'
 import { Modal } from '@/components/ui/Modal'
@@ -72,7 +72,7 @@ function PreviewRow({
         </div>
         <div className="task-meta">
           <span>{formatDateLabel(date || item.task.date, todayKey())}</span>
-          <span>{item.subjectName ?? '未分科目'}</span>
+          <span>{item.subjectName ?? '未分类'}</span>
           {item.task.startTime && <span>{item.task.startTime}</span>}
           {item.task.estimatedMinutes && <span>{item.task.estimatedMinutes} 分钟</span>}
           {item.task.knowledgeTitles.length > 0 && (

@@ -88,6 +88,8 @@ export const reviewResultSchema = z.object({
 
 export const focusStartSchema = z.object({
   taskId: z.string().nullable().default(null),
+  /** 显式科目；为空时由任务带出，仍然为空则归「未分类」。 */
+  subjectId: z.string().nullable().default(null),
   knowledgeIds: z.array(z.string()).default([]),
   targetMinutes: z
     .number()

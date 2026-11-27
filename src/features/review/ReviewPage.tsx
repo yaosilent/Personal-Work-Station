@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -321,8 +321,8 @@ export function ReviewPage() {
                   <span className="question-title">{question.content}</span>
                   <span className="field-hint push">
                     {question.subjectId
-                      ? (subjectById.get(question.subjectId)?.name ?? '未分科目')
-                      : '未分科目'}
+                      ? (subjectById.get(question.subjectId)?.name ?? '未分类')
+                      : '未分类'}
                   </span>
                 </summary>
                 <div className="question-body">

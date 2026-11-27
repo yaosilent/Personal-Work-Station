@@ -3,6 +3,7 @@ import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { focusStartSchema } from '@/db/validation'
 import { getElapsedSeconds } from '@/domain/timer'
+import { getSessionSecondsWithinRange } from '@/domain/focus'
 import { AppError } from '@/utils/errors'
 import { timestampRangeOfDay } from '@/utils/date'
 import type { FocusSegment, ISODate, StudySession } from '@/types/domain'
@@ -28,6 +29,8 @@ export async function getSession(id: string): Promise<StudySession | null> {
 
 export interface StartFocusInput {
   taskId?: string | null
+  /** 显式科目优先于任务自带科目；都没有则归「未分类」。 */
+  subjectId?: string | null
   knowledgeIds?: string[]
   targetMinutes: number
 }
@@ -46,7 +49,7 @@ export async function startFocusSession(input: StartFocusInput): Promise<StudySe
     const session: StudySession = {
       id: createId('focus'),
       taskId: parsed.taskId ?? null,
-      subjectId: task?.subjectId ?? null,
+      subjectId: parsed.subjectId ?? task?.subjectId ?? null,
       knowledgeIds,
       status: 'running',
       targetSeconds: parsed.targetMinutes * 60,
@@ -169,36 +172,9 @@ export async function sumFocusSecondsIncludingActive(today: ISODate): Promise<nu
 }
 
 /**
- * 会话落在 [rangeStart, rangeEnd] 内的秒数。
- * 优先使用 segments，能精确处理跨午夜与中途暂停；旧记录退回时间戳近似。
+ * 会话落在 [rangeStart, rangeEnd] 内的秒数由 `domain/focus` 提供，
+ * 仓储与页面共用同一份纯函数口径。
  */
-export function getSessionSecondsWithinRange(
-  session: StudySession,
-  rangeStart: number,
-  rangeEnd: number,
-  now: number = Date.now(),
-): number {
-  const segments = getSessionSegments(session, now)
-  let milliseconds = 0
-  for (const segment of segments) {
-    const start = Math.max(segment.start, rangeStart)
-    // timestampRangeOfDay 的 end 是 23:59:59.999（含），补 1ms 避免整天少 1 秒。
-    const end = Math.min(segment.end, rangeEnd + 1)
-    if (end > start) milliseconds += end - start
-  }
-  return Math.floor(milliseconds / 1000)
-}
-
-function getSessionSegments(session: StudySession, now: number): FocusSegment[] {
-  const stored = session.segments ?? []
-  if (session.status === 'running') {
-    return [...stored, { start: session.lastResumedAt ?? session.startedAt, end: now }]
-  }
-  if (stored.length > 0) return stored
-  // 兼容 segments 上线前的旧记录：只能给出一段近似区间。
-  return [{ start: session.startedAt, end: session.endedAt ?? session.pausedAt ?? now }]
-}
-
 function closeRunningSegment(session: StudySession, now: number): FocusSegment[] {
   const segments = [...(session.segments ?? [])]
   if (

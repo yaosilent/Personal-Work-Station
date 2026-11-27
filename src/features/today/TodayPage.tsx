@@ -32,12 +32,16 @@ import {
 } from '@/db/repositories/tasks'
 import {
   finishFocusSession,
-  getSessionSecondsWithinRange,
   listCompletedSessionsForDay,
   pauseFocusSession,
   resumeFocusSession,
   startFocusSession,
 } from '@/db/repositories/sessions'
+import {
+  aggregateSecondsBySubject,
+  aggregateSecondsByTask,
+  getSessionSecondsWithinRange,
+} from '@/domain/focus'
 import { getDefaultFocusMinutes } from '@/db/repositories/settings'
 import { listDueReviewQueue } from '@/db/repositories/questions'
 import { listSubjects } from '@/db/repositories/subjects'
@@ -129,24 +133,34 @@ export function TodayPage() {
   }, [tasks, nodeById])
 
   // 今日投入：已完成会话 + 进行中会话今天已发生的部分；跨午夜按 segments 切分。
-  const { taskSeconds, completedSeconds, activeSeconds } = useMemo(() => {
+  const { taskSeconds, subjectSeconds, completedSeconds, activeSeconds } = useMemo(() => {
     const { start, end } = timestampRangeOfDay(today)
-    const map = new Map<string, number>()
-    let completed = 0
-    for (const session of sessions) {
-      const seconds = getSessionSecondsWithinRange(session, start, end, session.endedAt ?? timer.now)
-      completed += seconds
-      if (session.taskId) map.set(session.taskId, (map.get(session.taskId) ?? 0) + seconds)
+    const range = { start, end }
+    const completedRows = sessions
+    const activeRows = timer.session ? [timer.session] : []
+    const allRows = [...completedRows, ...activeRows]
+    const completed = completedRows.reduce(
+      (total, session) =>
+        total + getSessionSecondsWithinRange(session, start, end, session.endedAt ?? timer.now),
+      0,
+    )
+    const active = activeRows.reduce(
+      (total, session) => total + getSessionSecondsWithinRange(session, start, end, timer.now),
+      0,
+    )
+    const taskMap = new Map(
+      aggregateSecondsByTask(allRows, range, timer.now).map((item) => [item.taskId, item.seconds]),
+    )
+    const subjectMap = new Map<string | null, number>()
+    for (const item of aggregateSecondsBySubject(allRows, range, timer.now)) {
+      subjectMap.set(item.subjectId, item.seconds)
     }
-    let active = 0
-    if (timer.session) {
-      const seconds = getSessionSecondsWithinRange(timer.session, start, end, timer.now)
-      active += seconds
-      if (timer.session.taskId) {
-        map.set(timer.session.taskId, (map.get(timer.session.taskId) ?? 0) + seconds)
-      }
+    return {
+      taskSeconds: taskMap,
+      subjectSeconds: subjectMap,
+      completedSeconds: completed,
+      activeSeconds: active,
     }
-    return { taskSeconds: map, completedSeconds: completed, activeSeconds: active }
   }, [sessions, timer.session, timer.now, today])
 
   const activeSession = timer.session ?? null
@@ -452,6 +466,54 @@ export function TodayPage() {
           </p>
         </article>
       </section>
+
+      {subjectSeconds.size > 0 && (
+        <section className="card card-pad today-subjects" aria-labelledby="today-subjects-title">
+          <div className="card-head">
+            <div>
+              <h2 id="today-subjects-title" className="card-title">
+                今日专注分布
+              </h2>
+              <p className="card-sub">
+                今日总时长 {formatMinutes(Math.round(focusSeconds / 60))}
+                {activeSeconds > 0 &&
+                  `（已完成 ${Math.round(completedSeconds / 60)} 分钟 + 进行中 ${Math.round(activeSeconds / 60)} 分钟）`}
+                ；只来自真实计时，未指定科目的时间归「未分类」。
+              </p>
+            </div>
+          </div>
+          <div className="subject-bars">
+            {[...subjectSeconds]
+              .map(([subjectId, seconds]) => ({
+                subjectId,
+                seconds,
+                name: subjectId ? (subjectById.get(subjectId)?.name ?? '未知科目') : '未分类',
+                color: subjectId ? (subjectById.get(subjectId)?.color ?? '#8a8578') : '#8a8578',
+              }))
+              .filter((row) => row.seconds > 0)
+              .sort((a, b) => b.seconds - a.seconds)
+              .map((row) => {
+                const max = Math.max(1, ...subjectSeconds.values())
+                return (
+                  <div key={row.subjectId ?? 'none'} className="subject-bar">
+                    <span className="subject-bar-name">{row.name}</span>
+                    <span className="subject-bar-track">
+                      <span
+                        style={{
+                          width: `${Math.round((row.seconds / max) * 100)}%`,
+                          background: row.color,
+                        }}
+                      />
+                    </span>
+                    <span className="subject-bar-value">
+                      {formatMinutes(Math.round(row.seconds / 60))}
+                    </span>
+                  </div>
+                )
+              })}
+          </div>
+        </section>
+      )}
 
       <div className="today-grid">
         <div className="stack" style={{ gap: 18 }}>

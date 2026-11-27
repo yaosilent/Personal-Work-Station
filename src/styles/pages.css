@@ -876,6 +876,10 @@ button.task-title {
   color: var(--ink-faint);
 }
 
+.today-subjects {
+  margin-bottom: 18px;
+}
+
 .task-focus {
   margin-top: 10px;
   padding-top: 10px;

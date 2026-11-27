@@ -1,8 +1,12 @@
 import { z } from 'zod'
 import { AppError } from '@/utils/errors'
+import { toDateKey } from '@/utils/date'
 
 export const AI_PROVIDER_IDS = ['mock', 'openai-compatible'] as const
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number]
+
+/** 结构化建议的类型；Mock 据此返回可直接演示的 JSON。 */
+export type AiTaskKind = 'text' | 'plan' | 'questions' | 'error-type'
 
 export interface AiProviderConfig {
   provider: AiProviderId
@@ -15,6 +19,7 @@ export interface AiRequest {
   system: string
   prompt: string
   maxTokens?: number
+  task?: AiTaskKind
 }
 
 export interface AiSuggestion {
@@ -50,12 +55,80 @@ const responseSchema = z.object({
     .min(1, '模型没有返回内容'),
 })
 
+function mockText(prompt: string): string {
+  return `【Mock 建议】先读“${prompt.slice(0, 40)}”的核心定义，再用一道小题验证；这里不写入任何掌握度。`
+}
+
+function mockPlanJson(prompt: string): string {
+  const today = /今天是\s*(\d{4}-\d{2}-\d{2})/.exec(prompt)?.[1] ?? toDateKey(new Date())
+  return JSON.stringify({
+    tasks: [
+      {
+        title: '复习核心概念并整理一张对比表',
+        date: today,
+        subjectName: null,
+        estimatedMinutes: 25,
+        priority: 'medium',
+        startTime: null,
+        knowledgeTitles: [],
+      },
+      {
+        title: '做 5 道对应练习并订正',
+        date: today,
+        subjectName: null,
+        estimatedMinutes: 45,
+        priority: 'high',
+        startTime: null,
+        knowledgeTitles: [],
+      },
+    ],
+  })
+}
+
+function mockQuestionsJson(prompt: string): string {
+  const title = /知识点标题：\s*(.+)/.exec(prompt)?.[1]?.trim() || '这个知识点'
+  return JSON.stringify({
+    questions: [
+      {
+        content: `请用自己的话解释“${title}”的核心定义，并举一个适用场景。`,
+        correctAnswer: '能说清定义、边界与一个正确场景即可。',
+        explanation: '检查是否只是背结论，而没有理解定义中的限定条件。',
+        suggestedErrorType: 'concept',
+      },
+      {
+        content: `在什么情况下“${title}”最容易用错？说明原因。`,
+        correctAnswer: '指出一个典型误用场景，并说明与正确做法的差别。',
+        explanation: '如果只能说出结论、说不出原因，通常属于原理不熟。',
+        suggestedErrorType: 'principle',
+      },
+    ],
+  })
+}
+
+function mockErrorTypeJson(prompt: string): string {
+  const emptyAnswer = /我的答案：\s*（未填写）/.test(prompt)
+  return JSON.stringify({
+    errorType: emptyAnswer ? 'concept' : 'principle',
+    reason: emptyAnswer
+      ? '没有留下作答痕迹，先按“概念不清”处理，建议重看定义并补一次作答。'
+      : '答案与正确答案存在关键步骤差异，更像“原理不熟”，建议写出推导过程。',
+  })
+}
+
 const mockProvider: AiProvider = {
   id: 'mock',
   label: '本地 Mock（不联网）',
   async complete(config, request) {
+    const text =
+      request.task === 'plan'
+        ? mockPlanJson(request.prompt)
+        : request.task === 'questions'
+          ? mockQuestionsJson(request.prompt)
+          : request.task === 'error-type'
+            ? mockErrorTypeJson(request.prompt)
+            : mockText(request.prompt)
     return {
-      text: `【Mock 建议】先读“${request.prompt.slice(0, 40)}”的核心定义，再用一道小题验证；这里不写入任何掌握度。`,
+      text,
       provider: 'mock',
       model: config.model || 'mock',
       isMock: true,

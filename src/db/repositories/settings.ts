@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { DEFAULT_FOCUS_MINUTES, MAX_FOCUS_MINUTES } from '@/config'
 import type { SettingRecord } from '@/types/domain'
@@ -19,6 +20,13 @@ export interface BackupCounts {
   questions: number
 }
 
+/**
+ * 需要写入 changeLog 的设置项。
+ * backup.*（本机导出时间/计数/提醒）与 ai.*（本机 provider 配置）属于设备本地状态，
+ * 不参与跨设备变更追踪。
+ */
+const SYNCED_SETTING_KEYS = new Set<string>([SETTING_KEYS.defaultFocusMinutes])
+
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const record = await db.settings.get(key)
   return record ? (record.value as T) : fallback
@@ -26,7 +34,15 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 
 export async function setSetting(key: string, value: unknown): Promise<void> {
   const record: SettingRecord = { key, value, updatedAt: Date.now() }
-  await db.settings.put(record)
+  if (!SYNCED_SETTING_KEYS.has(key)) {
+    await db.settings.put(record)
+    return
+  }
+  await db.transaction('rw', db.settings, ...CHANGE_LOG_TABLES, async (tx) => {
+    const existing = await db.settings.get(key)
+    await db.settings.put(record)
+    await appendChange(tx, 'settings', key, existing ? 'update' : 'create')
+  })
 }
 
 export async function getDefaultFocusMinutes(): Promise<number> {

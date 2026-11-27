@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { knowledgeDraftSchema, type KnowledgeDraft } from '@/db/validation'
@@ -10,9 +11,7 @@ export async function listKnowledgeNodes(subjectId?: string): Promise<KnowledgeN
   const nodes = subjectId
     ? await db.knowledgeNodes.where('subjectId').equals(subjectId).toArray()
     : await db.knowledgeNodes.toArray()
-  return nodes
-    .filter(isActive)
-    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+  return nodes.filter(isActive).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
 }
 
 export async function getKnowledgeNode(id: string): Promise<KnowledgeNode | null> {
@@ -46,7 +45,10 @@ export async function createKnowledgeNode(draft: KnowledgeDraft): Promise<Knowle
     updatedAt: now,
     deletedAt: null,
   }
-  await db.knowledgeNodes.add(node)
+  await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.knowledgeNodes.add(node)
+    await appendChange(tx, 'knowledgeNodes', node.id, 'create')
+  })
   return node
 }
 
@@ -73,7 +75,10 @@ export async function updateKnowledgeNode(
     notes: parsed.notes,
     updatedAt: Date.now(),
   }
-  await db.knowledgeNodes.put(next)
+  await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.knowledgeNodes.put(next)
+    await appendChange(tx, 'knowledgeNodes', next.id, 'update')
+  })
   return next
 }
 
@@ -98,7 +103,7 @@ export async function countDescendants(id: string): Promise<number> {
 
 /** 软删除整棵子树，并从任务的多对多关联中移除这些节点。 */
 export async function softDeleteKnowledgeSubtree(id: string): Promise<void> {
-  await db.transaction('rw', db.knowledgeNodes, db.tasks, async () => {
+  await db.transaction('rw', db.knowledgeNodes, db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
     const now = Date.now()
     const nodes = await db.knowledgeNodes.toArray()
     const childrenByParent = new Map<string, KnowledgeNode[]>()
@@ -121,11 +126,15 @@ export async function softDeleteKnowledgeSubtree(id: string): Promise<void> {
     await db.knowledgeNodes.bulkPut(
       targets.map((node) => ({ ...node, deletedAt: now, updatedAt: now })),
     )
+    for (const node of targets) {
+      await appendChange(tx, 'knowledgeNodes', node.id, 'delete')
+    }
 
     const tasks = await db.tasks.toArray()
     const affected = tasks.filter(
       (task) =>
-        task.deletedAt === null && task.knowledgeIds.some((knowledgeId) => targetIds.has(knowledgeId)),
+        task.deletedAt === null &&
+        task.knowledgeIds.some((knowledgeId) => targetIds.has(knowledgeId)),
     )
     if (affected.length > 0) {
       await db.tasks.bulkPut(
@@ -135,6 +144,9 @@ export async function softDeleteKnowledgeSubtree(id: string): Promise<void> {
           updatedAt: now,
         })),
       )
+      for (const task of affected) {
+        await appendChange(tx, 'tasks', task.id, 'update')
+      }
     }
   })
 }

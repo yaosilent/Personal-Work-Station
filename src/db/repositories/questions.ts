@@ -1,16 +1,10 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { questionDraftSchema, type QuestionDraft } from '@/db/validation'
 import { addDaysKey, todayKey } from '@/utils/date'
 import { AppError } from '@/utils/errors'
-import type {
-  Attempt,
-  ErrorType,
-  ID,
-  Question,
-  ReviewItem,
-  ReviewLog,
-} from '@/types/domain'
+import type { Attempt, ErrorType, ID, Question, ReviewItem, ReviewLog } from '@/types/domain'
 
 export const ERROR_TYPE_META: Record<ErrorType, { label: string; hint: string }> = {
   concept: { label: '概念不清', hint: '定义或边界没弄清楚' },
@@ -36,49 +30,58 @@ export async function createQuestion(draft: QuestionDraft): Promise<Question> {
   const now = Date.now()
   const dueDate = parsed.dueDate ?? addDaysKey(todayKey(), 1)
 
-  return db.transaction('rw', db.questions, db.attempts, db.reviewItems, async () => {
-    const question: Question = {
-      id: createId('q'),
-      subjectId: parsed.subjectId,
-      knowledgeIds: parsed.knowledgeIds,
-      content: parsed.content,
-      userAnswer: parsed.userAnswer,
-      correctAnswer: parsed.correctAnswer,
-      explanation: parsed.explanation,
-      errorType: parsed.errorType,
-      source: parsed.source,
-      imageIds: [],
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    }
-    await db.questions.add(question)
+  return db.transaction(
+    'rw',
+    db.questions,
+    db.attempts,
+    db.reviewItems,
+    ...CHANGE_LOG_TABLES,
+    async (tx) => {
+      const question: Question = {
+        id: createId('q'),
+        subjectId: parsed.subjectId,
+        knowledgeIds: parsed.knowledgeIds,
+        content: parsed.content,
+        userAnswer: parsed.userAnswer,
+        correctAnswer: parsed.correctAnswer,
+        explanation: parsed.explanation,
+        errorType: parsed.errorType,
+        source: parsed.source,
+        imageIds: [],
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      }
+      await db.questions.add(question)
+      await appendChange(tx, 'questions', question.id, 'create')
 
-    const attempt: Attempt = {
-      id: createId('att'),
-      questionId: question.id,
-      answer: parsed.userAnswer,
-      isCorrect: false,
-      durationSeconds: null,
-      createdAt: now,
-    }
-    await db.attempts.add(attempt)
+      const attempt: Attempt = {
+        id: createId('att'),
+        questionId: question.id,
+        answer: parsed.userAnswer,
+        isCorrect: false,
+        durationSeconds: null,
+        createdAt: now,
+      }
+      await db.attempts.add(attempt)
 
-    const reviewItem: ReviewItem = {
-      id: createId('rev'),
-      targetType: 'question',
-      targetId: question.id,
-      dueDate,
-      intervalDays: 1,
-      lastReviewedAt: null,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    }
-    await db.reviewItems.add(reviewItem)
-    return question
-  })
+      const reviewItem: ReviewItem = {
+        id: createId('rev'),
+        targetType: 'question',
+        targetId: question.id,
+        dueDate,
+        intervalDays: 1,
+        lastReviewedAt: null,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      }
+      await db.reviewItems.add(reviewItem)
+      await appendChange(tx, 'reviewItems', reviewItem.id, 'create')
+      return question
+    },
+  )
 }
 
 export async function updateQuestion(id: string, draft: QuestionDraft): Promise<Question> {
@@ -97,20 +100,25 @@ export async function updateQuestion(id: string, draft: QuestionDraft): Promise<
     source: parsed.source,
     updatedAt: Date.now(),
   }
-  await db.questions.put(next)
+  await db.transaction('rw', db.questions, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.questions.put(next)
+    await appendChange(tx, 'questions', next.id, 'update')
+  })
   return next
 }
 
 export async function softDeleteQuestion(id: string): Promise<void> {
   const now = Date.now()
-  await db.transaction('rw', db.questions, db.reviewItems, async () => {
+  await db.transaction('rw', db.questions, db.reviewItems, ...CHANGE_LOG_TABLES, async (tx) => {
     const question = await db.questions.get(id)
     if (!question) return
     await db.questions.put({ ...question, deletedAt: now, updatedAt: now })
+    await appendChange(tx, 'questions', id, 'delete')
     const items = await db.reviewItems.where('targetId').equals(id).toArray()
     for (const item of items) {
       if (item.deletedAt === null && item.status === 'pending') {
         await db.reviewItems.put({ ...item, status: 'suspended', updatedAt: now })
+        await appendChange(tx, 'reviewItems', item.id, 'update')
       }
     }
   })
@@ -130,7 +138,7 @@ export async function addAttempt(
   const question = await getQuestion(questionId)
   if (!question) throw new AppError('错题不存在或已删除')
 
-  return db.transaction('rw', db.attempts, db.reviewItems, async () => {
+  return db.transaction('rw', db.attempts, db.reviewItems, ...CHANGE_LOG_TABLES, async (tx) => {
     const attempt: Attempt = {
       id: createId('att'),
       questionId,
@@ -158,6 +166,7 @@ export async function addAttempt(
           updatedAt: Date.now(),
         }
         await db.reviewItems.put(reviewItem)
+        await appendChange(tx, 'reviewItems', reviewItem.id, 'update')
       }
     }
     return { attempt, reviewItem }
@@ -199,7 +208,7 @@ export async function recordReview(
   result: ReviewLog['result'],
   note = '',
 ): Promise<ReviewItem> {
-  return db.transaction('rw', db.reviewItems, db.reviewLogs, async () => {
+  return db.transaction('rw', db.reviewItems, db.reviewLogs, ...CHANGE_LOG_TABLES, async (tx) => {
     const item = await db.reviewItems.get(reviewItemId)
     if (!item || item.deletedAt !== null) throw new AppError('复习项不存在')
     const now = Date.now()
@@ -218,6 +227,7 @@ export async function recordReview(
       updatedAt: now,
     }
     await db.reviewItems.put(next)
+    await appendChange(tx, 'reviewItems', next.id, 'update')
     const log: ReviewLog = {
       id: createId('revlog'),
       reviewItemId,

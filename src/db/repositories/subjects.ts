@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { subjectDraftSchema, type SubjectDraft } from '@/db/validation'
@@ -8,9 +9,7 @@ const isActive = (subject: Subject) => subject.deletedAt === null
 
 export async function listSubjects(): Promise<Subject[]> {
   const subjects = await db.subjects.toArray()
-  return subjects
-    .filter(isActive)
-    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+  return subjects.filter(isActive).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
 }
 
 export async function getSubject(id: string): Promise<Subject | null> {
@@ -35,7 +34,10 @@ export async function createSubject(draft: SubjectDraft): Promise<Subject> {
     updatedAt: now,
     deletedAt: null,
   }
-  await db.subjects.add(subject)
+  await db.transaction('rw', db.subjects, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.subjects.add(subject)
+    await appendChange(tx, 'subjects', subject.id, 'create')
+  })
   return subject
 }
 
@@ -54,7 +56,10 @@ export async function updateSubject(id: string, draft: SubjectDraft): Promise<Su
     description: parsed.description,
     updatedAt: Date.now(),
   }
-  await db.subjects.put(next)
+  await db.transaction('rw', db.subjects, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.subjects.put(next)
+    await appendChange(tx, 'subjects', next.id, 'update')
+  })
   return next
 }
 
@@ -65,36 +70,56 @@ export async function updateSubject(id: string, draft: SubjectDraft): Promise<Su
  * 全程在同一事务内完成，避免半完成状态。
  */
 export async function softDeleteSubject(id: string): Promise<void> {
-  await db.transaction('rw', db.subjects, db.knowledgeNodes, db.tasks, async () => {
-    const now = Date.now()
-    const subject = await db.subjects.get(id)
-    if (!subject || subject.deletedAt !== null) return
+  await db.transaction(
+    'rw',
+    db.subjects,
+    db.knowledgeNodes,
+    db.tasks,
+    ...CHANGE_LOG_TABLES,
+    async (tx) => {
+      const now = Date.now()
+      const subject = await db.subjects.get(id)
+      if (!subject || subject.deletedAt !== null) return
 
-    const nodes = await db.knowledgeNodes.where('subjectId').equals(id).toArray()
-    const nodeIds = new Set(nodes.map((node) => node.id))
+      const nodes = await db.knowledgeNodes.where('subjectId').equals(id).toArray()
+      const nodeIds = new Set(nodes.map((node) => node.id))
 
-    await db.subjects.put({ ...subject, deletedAt: now, updatedAt: now })
-    if (nodes.length > 0) {
-      await db.knowledgeNodes.bulkPut(
-        nodes.map((node) => ({ ...node, deletedAt: node.deletedAt ?? now, updatedAt: now })),
+      await db.subjects.put({ ...subject, deletedAt: now, updatedAt: now })
+      await appendChange(tx, 'subjects', id, 'delete')
+      if (nodes.length > 0) {
+        await db.knowledgeNodes.bulkPut(
+          nodes.map((node) => ({ ...node, deletedAt: node.deletedAt ?? now, updatedAt: now })),
+        )
+        for (const node of nodes) {
+          await appendChange(
+            tx,
+            'knowledgeNodes',
+            node.id,
+            node.deletedAt === null ? 'delete' : 'update',
+          )
+        }
+      }
+
+      const tasks = await db.tasks.toArray()
+      const affected = tasks.filter(
+        (task) =>
+          task.deletedAt === null &&
+          (task.subjectId === id ||
+            task.knowledgeIds.some((knowledgeId) => nodeIds.has(knowledgeId))),
       )
-    }
-
-    const tasks = await db.tasks.toArray()
-    const affected = tasks.filter(
-      (task) =>
-        task.deletedAt === null &&
-        (task.subjectId === id || task.knowledgeIds.some((knowledgeId) => nodeIds.has(knowledgeId))),
-    )
-    if (affected.length > 0) {
-      await db.tasks.bulkPut(
-        affected.map((task) => ({
-          ...task,
-          subjectId: task.subjectId === id ? null : task.subjectId,
-          knowledgeIds: task.knowledgeIds.filter((knowledgeId) => !nodeIds.has(knowledgeId)),
-          updatedAt: now,
-        })),
-      )
-    }
-  })
+      if (affected.length > 0) {
+        await db.tasks.bulkPut(
+          affected.map((task) => ({
+            ...task,
+            subjectId: task.subjectId === id ? null : task.subjectId,
+            knowledgeIds: task.knowledgeIds.filter((knowledgeId) => !nodeIds.has(knowledgeId)),
+            updatedAt: now,
+          })),
+        )
+        for (const task of affected) {
+          await appendChange(tx, 'tasks', task.id, 'update')
+        }
+      }
+    },
+  )
 }

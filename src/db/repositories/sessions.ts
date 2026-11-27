@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { focusStartSchema } from '@/db/validation'
@@ -33,7 +34,7 @@ export interface StartFocusInput {
 
 export async function startFocusSession(input: StartFocusInput): Promise<StudySession> {
   const parsed = focusStartSchema.parse(input)
-  return db.transaction('rw', db.studySessions, db.tasks, async () => {
+  return db.transaction('rw', db.studySessions, db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
     const existing = await findActiveSession()
     if (existing) {
       throw new AppError('已有进行中的专注会话，请先结束当前会话')
@@ -62,6 +63,7 @@ export async function startFocusSession(input: StartFocusInput): Promise<StudySe
       deletedAt: null,
     }
     await db.studySessions.add(session)
+    await appendChange(tx, 'studySessions', session.id, 'create')
     return session
   })
 }
@@ -79,7 +81,10 @@ export async function pauseFocusSession(id: string): Promise<StudySession> {
     pausedAt: now,
     updatedAt: now,
   }
-  await db.studySessions.put(next)
+  await db.transaction('rw', db.studySessions, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.studySessions.put(next)
+    await appendChange(tx, 'studySessions', next.id, 'update')
+  })
   return next
 }
 
@@ -94,7 +99,10 @@ export async function resumeFocusSession(id: string): Promise<StudySession> {
     pausedAt: null,
     updatedAt: now,
   }
-  await db.studySessions.put(next)
+  await db.transaction('rw', db.studySessions, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.studySessions.put(next)
+    await appendChange(tx, 'studySessions', next.id, 'update')
+  })
   return next
 }
 
@@ -116,7 +124,10 @@ export async function finishFocusSession(
     elapsedSeconds: elapsed,
     updatedAt: now,
   }
-  await db.studySessions.put(next)
+  await db.transaction('rw', db.studySessions, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.studySessions.put(next)
+    await appendChange(tx, 'studySessions', next.id, 'update')
+  })
   return next
 }
 

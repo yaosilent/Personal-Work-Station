@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { taskDraftSchema, type TaskDraft } from '@/db/validation'
@@ -67,7 +68,10 @@ export async function createTask(
     updatedAt: now,
     deletedAt: null,
   }
-  await db.tasks.add(task)
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.add(task)
+    await appendChange(tx, 'tasks', task.id, 'create')
+  })
   return task
 }
 
@@ -87,7 +91,10 @@ export async function updateTaskFromDraft(id: string, draft: TaskDraft): Promise
     knowledgeIds: Array.from(new Set(parsed.knowledgeIds)),
     updatedAt: Date.now(),
   }
-  await db.tasks.put(next)
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.put(next)
+    await appendChange(tx, 'tasks', next.id, 'update')
+  })
   return next
 }
 
@@ -101,7 +108,10 @@ export async function setTaskStatus(id: string, status: TaskStatus): Promise<Tas
     completedAt: status === 'done' ? (current.completedAt ?? now) : null,
     updatedAt: now,
   }
-  await db.tasks.put(next)
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.put(next)
+    await appendChange(tx, 'tasks', next.id, 'update')
+  })
   return next
 }
 
@@ -110,7 +120,10 @@ export async function scheduleTask(id: string, date: ISODate | null): Promise<Ta
   const current = await getTask(id)
   if (!current) throw new AppError('任务不存在或已删除')
   const next: Task = { ...current, date, updatedAt: Date.now() }
-  await db.tasks.put(next)
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.put(next)
+    await appendChange(tx, 'tasks', next.id, 'update')
+  })
   return next
 }
 
@@ -118,13 +131,19 @@ export async function softDeleteTask(id: string): Promise<void> {
   const task = await db.tasks.get(id)
   if (!task || task.deletedAt !== null) return
   const now = Date.now()
-  await db.tasks.put({ ...task, deletedAt: now, updatedAt: now })
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.put({ ...task, deletedAt: now, updatedAt: now })
+    await appendChange(tx, 'tasks', id, 'delete')
+  })
 }
 
 export async function restoreTask(id: string): Promise<void> {
   const task = await db.tasks.get(id)
   if (!task) return
-  await db.tasks.put({ ...task, deletedAt: null, updatedAt: Date.now() })
+  await db.transaction('rw', db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.tasks.put({ ...task, deletedAt: null, updatedAt: Date.now() })
+    await appendChange(tx, 'tasks', id, 'update')
+  })
 }
 
 /** “待重新安排”：未完成且计划日期早于今天，不自动顺延。 */

@@ -1,3 +1,4 @@
+import { appendChange, CHANGE_LOG_TABLES } from '@/db/change-log'
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { createTask } from '@/db/repositories/tasks'
@@ -70,11 +71,7 @@ const PRIORITY_ALIASES: Record<string, TaskPriority> = {
 
 function toISODate(year: number, month: number, day: number): ISODate | null {
   const date = new Date(year, month - 1, day)
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
     return null
   }
   return toDateKey(date)
@@ -351,7 +348,7 @@ export async function importParsedPlan(
     throw new AppError('这些任务已经存在，没有需要新增的内容')
   }
 
-  return db.transaction('rw', db.plans, db.subjects, db.tasks, async () => {
+  return db.transaction('rw', db.plans, db.subjects, db.tasks, ...CHANGE_LOG_TABLES, async (tx) => {
     const subjects = await db.subjects.filter((subject) => subject.deletedAt === null).toArray()
     const subjectByName = new Map(subjects.map((subject) => [subject.name, subject]))
     const createdSubjects: string[] = []
@@ -411,15 +408,18 @@ export async function importParsedPlan(
           completedAt: Date.now(),
           updatedAt: Date.now(),
         })
+        await appendChange(tx, 'tasks', task.id, 'update')
       }
       createdTaskIds.push(task.id)
     }
 
     if (createdSubjects.length > 0) {
       const all = Array.from(subjectByName.values())
-      await db.subjects.bulkPut(
-        all.filter((subject) => createdSubjects.includes(subject.name)),
-      )
+      const newSubjects = all.filter((subject) => createdSubjects.includes(subject.name))
+      await db.subjects.bulkPut(newSubjects)
+      for (const subject of newSubjects) {
+        await appendChange(tx, 'subjects', subject.id, 'create')
+      }
     }
 
     const now = Date.now()
@@ -437,6 +437,7 @@ export async function importParsedPlan(
       deletedAt: null,
     }
     await db.plans.add(plan)
+    await appendChange(tx, 'plans', plan.id, 'create')
 
     return {
       planId: plan.id,

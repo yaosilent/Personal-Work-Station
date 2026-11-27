@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Check, Clock3, Pencil, Timer, Trash2 } from 'lucide-react'
 import type { KnowledgeNode, Subject, Task } from '@/types/domain'
 import { PRIORITY_META } from '@/components/ui/meta'
@@ -9,6 +9,8 @@ interface TaskItemProps {
   subject?: Subject
   knowledgeNodes?: KnowledgeNode[]
   showDate?: boolean
+  /** 今日页的条目动作区；计划页不传。 */
+  footer?: ReactNode
   onToggle: (task: Task) => void
   onEdit?: (task: Task) => void
   onDelete?: (task: Task) => void
@@ -20,6 +22,7 @@ export const TaskItem = memo(function TaskItem({
   subject,
   knowledgeNodes = [],
   showDate = false,
+  footer,
   onToggle,
   onEdit,
   onDelete,
@@ -110,6 +113,8 @@ export const TaskItem = memo(function TaskItem({
             <span className="badge badge-neutral">+{restKnowledge} 知识点</span>
           )}
         </div>
+
+        {footer}
       </div>
 
       {(onEdit || onDelete) && (

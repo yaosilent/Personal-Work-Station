@@ -8,6 +8,8 @@ export interface FocusTimerState {
   /** undefined 表示 IndexedDB 首次加载中 */
   session: StudySession | null | undefined
   loading: boolean
+  /** 当前时间戳；运行中每 500ms 更新，供页面做「今天已发生」的实时换算。 */
+  now: number
   elapsedSeconds: number
   remainingSeconds: number
   progress: number
@@ -34,6 +36,7 @@ export function useFocusTimer(): FocusTimerState {
     return {
       session: session ?? null,
       loading: session === undefined,
+      now,
       elapsedSeconds: 0,
       remainingSeconds: 0,
       progress: 0,
@@ -45,6 +48,7 @@ export function useFocusTimer(): FocusTimerState {
   return {
     session,
     loading: false,
+    now,
     elapsedSeconds: getElapsedSeconds(session, now),
     remainingSeconds: getRemainingSeconds(session, now),
     progress: getProgress(session, now),

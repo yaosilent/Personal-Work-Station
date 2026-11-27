@@ -20,27 +20,37 @@ const EMPTY_NODES: KnowledgeNode[] = []
 interface QuestionDialogProps {
   open: boolean
   question?: Question | null
+  /** 从今日条目进入时预填科目、知识点与来源；不改变保存校验。 */
+  defaults?: {
+    subjectId?: string | null
+    knowledgeIds?: string[]
+    source?: string
+  }
   onClose: () => void
   onSaved?: (question: Question) => void
 }
 
 const ERROR_TYPES = Object.keys(ERROR_TYPE_META) as ErrorType[]
 
-export function QuestionDialog({ open, question, onClose, onSaved }: QuestionDialogProps) {
+export function QuestionDialog({ open, question, defaults, onClose, onSaved }: QuestionDialogProps) {
   const toast = useToast()
   const { busy, run } = useAsyncAction()
   const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
   const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
 
   // 父组件用 key 控制重挂载，避免在 effect 中同步外部 props。
-  const [subjectId, setSubjectId] = useState(() => question?.subjectId ?? '')
-  const [knowledgeIds, setKnowledgeIds] = useState<string[]>(() => question?.knowledgeIds ?? [])
+  const [subjectId, setSubjectId] = useState(
+    () => question?.subjectId ?? defaults?.subjectId ?? '',
+  )
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>(
+    () => question?.knowledgeIds ?? defaults?.knowledgeIds ?? [],
+  )
   const [content, setContent] = useState(() => question?.content ?? '')
   const [userAnswer, setUserAnswer] = useState(() => question?.userAnswer ?? '')
   const [correctAnswer, setCorrectAnswer] = useState(() => question?.correctAnswer ?? '')
   const [explanation, setExplanation] = useState(() => question?.explanation ?? '')
   const [errorType, setErrorType] = useState<ErrorType>(() => question?.errorType ?? 'concept')
-  const [source, setSource] = useState(() => question?.source ?? '')
+  const [source, setSource] = useState(() => question?.source ?? defaults?.source ?? '')
   const [dueDate, setDueDate] = useState(() => addDaysKey(todayKey(), 1))
   const [error, setError] = useState<string | null>(null)
 

@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BookOpen,
@@ -257,6 +258,12 @@ export function KnowledgePage() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
+  const [searchParams] = useSearchParams()
+  const focusNodeId = searchParams.get('node')
+  const focusNode = useMemo(
+    () => (focusNodeId ? (nodes.find((node) => node.id === focusNodeId) ?? null) : null),
+    [focusNodeId, nodes],
+  )
 
   const [subjectDialogOpen, setSubjectDialogOpen] = useState(false)
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null)
@@ -274,7 +281,7 @@ export function KnowledgePage() {
   const currentSubjectId =
     selectedSubjectId && subjects.some((subject) => subject.id === selectedSubjectId)
       ? selectedSubjectId
-      : (subjects[0]?.id ?? null)
+      : (focusNode?.subjectId ?? subjects[0]?.id ?? null)
   const activeSubject = subjects.find((subject) => subject.id === currentSubjectId) ?? null
   const subjectNodes = useMemo(
     () => nodes.filter((node) => node.subjectId === currentSubjectId),
@@ -286,6 +293,19 @@ export function KnowledgePage() {
     () => new Map(nodes.map((node) => [node.id, node.parentId])),
     [nodes],
   )
+
+  // 从今日条目或搜索结果带着 ?node= 进来时，直接定位到该知识点并展开祖先。
+  const focusedAncestors = useMemo(() => {
+    const set = new Set<string>()
+    let parent = focusNode?.parentId ?? null
+    while (parent) {
+      set.add(parent)
+      parent = parentById.get(parent) ?? null
+    }
+    return set
+  }, [focusNode, parentById])
+  const effectiveSelectedNodeId = selectedNodeId ?? focusNode?.id ?? null
+  const effectiveExpanded = selectedNodeId === null && focusNode ? focusedAncestors : expanded
 
   const parentOptions = useMemo<ParentOption[]>(() => {
     const options: ParentOption[] = []
@@ -443,8 +463,8 @@ export function KnowledgePage() {
             node={node}
             depth={0}
             childNodes={children}
-            expanded={expanded}
-            selectedId={selectedNodeId}
+            expanded={effectiveExpanded}
+            selectedId={effectiveSelectedNodeId}
             onToggle={handleToggle}
             onSelect={handleSelect}
             onEdit={openEditNode}
@@ -465,6 +485,9 @@ export function KnowledgePage() {
           <p className="page-sub">把科目拆成可检验的知识点，用证据而不是感觉判断掌握。</p>
         </div>
         <div className="page-actions">
+          <Link to="/" className="btn btn-sm btn-ghost">
+            返回今日
+          </Link>
           <button type="button" className="btn btn-ghost" onClick={openNewSubject}>
             <FolderPlus aria-hidden="true" />
             新建科目

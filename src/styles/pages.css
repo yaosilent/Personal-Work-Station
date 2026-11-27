@@ -867,3 +867,124 @@ button.task-title {
     min-height: 44px;
   }
 }
+
+/* ---------------- 今日条目动作台 ---------------- */
+
+.today-focus-live {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.task-focus {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.task-focus-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.task-focus-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.task-focus-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.task-focus-node-status {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.task-focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.task-focus-actions .btn {
+  min-height: var(--tap);
+}
+
+.task-focus-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.done-group > summary {
+  cursor: pointer;
+  padding: 8px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  list-style: none;
+}
+
+.done-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.done-group > summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 8px;
+  transition: transform var(--dur) var(--ease);
+}
+
+.done-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.knowledge-quick-row {
+  padding: 12px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.knowledge-quick-row:last-of-type {
+  border-bottom: 0;
+}
+
+.knowledge-quick-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.session-finished-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.session-finished-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+@media (max-width: 899px) {
+  .session-finished-actions .btn {
+    min-height: var(--tap);
+    flex: 1 1 140px;
+  }
+}

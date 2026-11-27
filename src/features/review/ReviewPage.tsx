@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   Brain,
@@ -44,6 +44,10 @@ export function ReviewPage() {
   const today = todayKey()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [attributionQuestion, setAttributionQuestion] = useState<Question | null>(null)
+  const [searchParams] = useSearchParams()
+  const filterKnowledgeId = searchParams.get('knowledgeId')
+  const filterSubjectId = searchParams.get('subjectId')
+  const hasFilter = Boolean(filterKnowledgeId ?? filterSubjectId)
 
   const nodesQuery = useLiveQuery(() => listKnowledgeNodes(), [])
   const nodes = nodesQuery ?? []
@@ -57,6 +61,26 @@ export function ReviewPage() {
 
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]))
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
+  const questionById = new Map(questions.map((question) => [question.id, question]))
+
+  const matchesQuestion = (question: Question) => {
+    if (filterKnowledgeId && !question.knowledgeIds.includes(filterKnowledgeId)) return false
+    if (filterSubjectId && question.subjectId !== filterSubjectId) return false
+    return true
+  }
+  const visibleQuestions = hasFilter ? questions.filter(matchesQuestion) : questions
+  const visibleDue = hasFilter
+    ? due.filter(({ item }) => {
+        if (item.targetType === 'knowledge') {
+          return filterKnowledgeId ? item.targetId === filterKnowledgeId : true
+        }
+        const question = questionById.get(item.targetId)
+        return question ? matchesQuestion(question) : false
+      })
+    : due
+  const filterLabel = filterKnowledgeId
+    ? `知识点“${nodeById.get(filterKnowledgeId)?.title ?? '未知知识点'}”`
+    : (subjectById.get(filterSubjectId ?? '')?.name ?? '当前科目')
 
   const attention = nodes
     .filter((node) => node.status === 'consolidating' || node.status === 'learning')
@@ -91,12 +115,28 @@ export function ReviewPage() {
           <p className="page-sub">用测试与错题作为证据，而不是用学习时长推断掌握。</p>
         </div>
         <div className="page-actions">
+          <Link to="/" className="btn btn-sm btn-ghost">
+            返回今日
+          </Link>
           <button type="button" className="btn btn-primary" onClick={() => setDialogOpen(true)}>
             <Plus aria-hidden="true" />
             记录错题
           </button>
         </div>
       </header>
+
+      {hasFilter && (
+        <div className="banner" role="status" style={{ marginBottom: 16 }}>
+          <RotateCcw aria-hidden="true" size={16} />
+          <span>
+            来自 {filterLabel} 的复习与错题，共 {visibleDue.length} 条待复习、
+            {visibleQuestions.length} 道错题。
+          </span>
+          <Link to="/review" className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }}>
+            查看全部
+          </Link>
+        </div>
+      )}
 
       <div className="stats" style={{ marginBottom: 18 }}>
         <div className="stat card card-pad">
@@ -151,15 +191,19 @@ export function ReviewPage() {
 
           {dueQuery === undefined ? (
             <p className="muted">正在读取本地数据…</p>
-          ) : due.length === 0 ? (
+          ) : visibleDue.length === 0 ? (
             <EmptyState
               icon={CheckCircle2}
-              title="今天没有到期的复习"
-              text="记录错题后会自动排入复习队列；也可以直接把某个知识点标成“待巩固”。"
+              title={hasFilter ? '这个范围今天没有到期复习' : '今天没有到期的复习'}
+              text={
+                hasFilter
+                  ? '可以点上方“查看全部”回到完整队列，或先记录一道这道题的错题。'
+                  : '记录错题后会自动排入复习队列；也可以直接把某个知识点标成“待巩固”。'
+              }
             />
           ) : (
             <div className="stack" style={{ gap: 12 }}>
-              {due.map(({ item, title, subtitle }) => (
+              {visibleDue.map(({ item, title, subtitle }) => (
                 <div key={item.id} className="review-row">
                   <div className="review-row-main">
                     <p className="task-title" style={{ fontSize: 14 }}>
@@ -252,11 +296,15 @@ export function ReviewPage() {
 
         {questionsQuery === undefined ? (
           <p className="muted">正在读取本地数据…</p>
-        ) : questions.length === 0 ? (
+        ) : visibleQuestions.length === 0 ? (
           <EmptyState
             icon={ClipboardList}
-            title="还没有错题记录"
-            text="把错题、错误类型和正确思路记下来，比“下次注意”更有用。"
+            title={hasFilter ? '这个范围还没有错题' : '还没有错题记录'}
+            text={
+              hasFilter
+                ? '可以点上方“查看全部”看整个错题本，或直接在这里记录一道错题。'
+                : '把错题、错误类型和正确思路记下来，比“下次注意”更有用。'
+            }
             action={
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialogOpen(true)}>
                 <Plus aria-hidden="true" />
@@ -266,7 +314,7 @@ export function ReviewPage() {
           />
         ) : (
           <div className="stack" style={{ gap: 10 }}>
-            {questions.map((question) => (
+            {visibleQuestions.map((question) => (
               <details key={question.id} className="question-row">
                 <summary>
                   <span className="badge badge-red">{ERROR_TYPE_META[question.errorType].label}</span>

@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearAllTables } from '@/db/db'
-import { createKnowledgeNode, getKnowledgeNode, listKnowledgeNodes, softDeleteKnowledgeSubtree } from '@/db/repositories/knowledge'
+import { db, clearAllTables } from '@/db/db'
+import {
+  createKnowledgeNode,
+  getKnowledgeNode,
+  listKnowledgeNodes,
+  setKnowledgeStatus,
+  softDeleteKnowledgeSubtree,
+} from '@/db/repositories/knowledge'
 import { createSubject, getSubject, softDeleteSubject } from '@/db/repositories/subjects'
 import {
   createTask,
@@ -101,6 +107,20 @@ describe('knowledge repository', () => {
     expect(await getKnowledgeNode(grandchild.id)).toBeNull()
     expect((await getKnowledgeNode(other.id))?.title).toBe('图')
     expect((await getTask(task.id))?.knowledgeIds).toEqual([other.id])
+  })
+})
+
+describe('knowledge status update', () => {
+  it('changes only the status and appends a changeLog pointer in the same transaction', async () => {
+    const { child } = await seed()
+    const before = await db.changeLog.count()
+
+    const updated = await setKnowledgeStatus(child.id, 'mastered')
+
+    expect(updated.status).toBe('mastered')
+    expect((await getKnowledgeNode(child.id))?.status).toBe('mastered')
+    expect((await getKnowledgeNode(child.id))?.title).toBe('二叉树')
+    expect(await db.changeLog.count()).toBe(before + 1)
   })
 })
 

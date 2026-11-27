@@ -3,7 +3,7 @@ import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { knowledgeDraftSchema, type KnowledgeDraft } from '@/db/validation'
 import { AppError } from '@/utils/errors'
-import type { KnowledgeNode } from '@/types/domain'
+import type { KnowledgeNode, KnowledgeStatus } from '@/types/domain'
 
 const isActive = (node: KnowledgeNode) => node.deletedAt === null
 
@@ -75,6 +75,25 @@ export async function updateKnowledgeNode(
     notes: parsed.notes,
     updatedAt: Date.now(),
   }
+  await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
+    await db.knowledgeNodes.put(next)
+    await appendChange(tx, 'knowledgeNodes', next.id, 'update')
+  })
+  return next
+}
+
+/**
+ * 只改掌握档位，不动标题/笔记等字段。
+ * 第 6 期会扩展为「档位 + 只追加评估记录」同事务（setKnowledgeStatusWithAssessment）。
+ */
+export async function setKnowledgeStatus(
+  id: string,
+  status: KnowledgeStatus,
+): Promise<KnowledgeNode> {
+  const current = await db.knowledgeNodes.get(id)
+  if (!current || current.deletedAt !== null) throw new AppError('知识点不存在或已删除')
+  if (current.status === status) return current
+  const next: KnowledgeNode = { ...current, status, updatedAt: Date.now() }
   await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
     await db.knowledgeNodes.put(next)
     await appendChange(tx, 'knowledgeNodes', next.id, 'update')

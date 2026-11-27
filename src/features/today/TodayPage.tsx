@@ -10,6 +10,7 @@ import {
   Flame,
   ListTodo,
   Plus,
+  RotateCcw,
   Sparkles,
   Timer,
   X,
@@ -29,20 +30,50 @@ import {
   setTaskStatus,
   softDeleteTask,
 } from '@/db/repositories/tasks'
-import { listCompletedSessionsForDay } from '@/db/repositories/sessions'
+import {
+  finishFocusSession,
+  getSessionSecondsWithinRange,
+  listCompletedSessionsForDay,
+  pauseFocusSession,
+  resumeFocusSession,
+  startFocusSession,
+} from '@/db/repositories/sessions'
+import { getDefaultFocusMinutes } from '@/db/repositories/settings'
+import { listDueReviewQueue } from '@/db/repositories/questions'
 import { listSubjects } from '@/db/repositories/subjects'
 import { dismissBackupReminder, getBackupReminder } from '@/services/backup-reminder'
 import { getTaskCompletion } from '@/domain/stats'
+import { DEFAULT_FOCUS_MINUTES, MAX_FOCUS_MINUTES } from '@/config'
 import { TaskItem } from '@/features/planner/TaskItem'
 import { TaskComposer } from '@/features/planner/TaskComposer'
 import { FocusCard } from '@/features/focus/FocusCard'
 import { StatsPanel } from '@/features/analytics/StatsPanel'
-import { formatClock, formatDateHeading, formatMinutes, formatTime, greeting } from '@/utils/date'
+import { QuestionDialog } from '@/features/review/QuestionDialog'
+import {
+  TaskFocusActions,
+  type TaskFocusState,
+} from '@/features/today/TaskFocusActions'
+import { KnowledgeQuickUpdateDialog } from '@/features/today/KnowledgeQuickUpdateDialog'
+import { SessionFinishedDialog } from '@/features/today/SessionFinishedDialog'
+import {
+  formatClock,
+  formatDateHeading,
+  formatMinutes,
+  formatTime,
+  greeting,
+  timestampRangeOfDay,
+} from '@/utils/date'
 import type { KnowledgeNode, StudySession, Subject, Task } from '@/types/domain'
 
 const EMPTY_NODES: KnowledgeNode[] = []
 const EMPTY_SUBJECTS: Subject[] = []
+const EMPTY_SESSIONS: StudySession[] = []
 const PAGE_SIZE = 100
+
+interface FinishedSnapshot {
+  taskId: string | null
+  seconds: number
+}
 
 export function TodayPage() {
   const today = useTodayKey()
@@ -50,15 +81,21 @@ export function TodayPage() {
   const toast = useToast()
   const [composerOpen, setComposerOpen] = useState(false)
   const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [knowledgeTask, setKnowledgeTask] = useState<Task | null>(null)
+  const [questionTask, setQuestionTask] = useState<Task | null>(null)
+  const [finished, setFinished] = useState<FinishedSnapshot | null>(null)
   const { busy: seeding, run: runSeed } = useAsyncAction()
   const { busy: dismissingBackup, run: runDismissBackup } = useAsyncAction()
+  const { busy: focusBusy, run: runFocus } = useAsyncAction()
 
   const hasData = useLiveQuery(() => hasAnyData(), [])
   const tasks = useLiveQuery(() => listTasksByDate(today), [today])
   const overdue = useLiveQuery(() => listOverdueTasks(today), [today])
   const subjects = useLiveQuery(() => listSubjects(), []) ?? EMPTY_SUBJECTS
   const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? EMPTY_NODES
-  const sessions = useLiveQuery(() => listCompletedSessionsForDay(today), [today]) ?? []
+  const sessions = useLiveQuery(() => listCompletedSessionsForDay(today), [today]) ?? EMPTY_SESSIONS
+  const dueQueue = useLiveQuery(() => listDueReviewQueue(today), [today])
+  const savedDefault = useLiveQuery(() => getDefaultFocusMinutes(), [])
   const backupReminder = useLiveQuery(() => getBackupReminder(), [])
   const showBackupReminder = Boolean(backupReminder?.due && !backupReminder.dismissedRecently)
 
@@ -69,10 +106,12 @@ export function TodayPage() {
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
 
   const activeTasks = (tasks ?? []).filter((task) => task.status !== 'cancelled')
+  const openTasks = activeTasks.filter((task) => task.status !== 'done')
+  const doneTasks = activeTasks.filter((task) => task.status === 'done')
   const completion = getTaskCompletion(tasks ?? [])
   const completionRate = Math.round((completion.rate ?? 0) * 100)
   const { visible: visibleTasks, hasMore, showMore, total: totalTasks } = usePagedList(
-    activeTasks,
+    openTasks,
     PAGE_SIZE,
     today,
   )
@@ -88,9 +127,102 @@ export function TodayPage() {
     }
     return map
   }, [tasks, nodeById])
-  const completedSeconds = sessions.reduce((total, session) => total + session.elapsedSeconds, 0)
-  const liveSeconds = timer.session ? timer.elapsedSeconds : 0
-  const focusSeconds = completedSeconds + liveSeconds
+
+  // 今日投入：已完成会话 + 进行中会话今天已发生的部分；跨午夜按 segments 切分。
+  const { taskSeconds, completedSeconds, activeSeconds } = useMemo(() => {
+    const { start, end } = timestampRangeOfDay(today)
+    const map = new Map<string, number>()
+    let completed = 0
+    for (const session of sessions) {
+      const seconds = getSessionSecondsWithinRange(session, start, end, session.endedAt ?? timer.now)
+      completed += seconds
+      if (session.taskId) map.set(session.taskId, (map.get(session.taskId) ?? 0) + seconds)
+    }
+    let active = 0
+    if (timer.session) {
+      const seconds = getSessionSecondsWithinRange(timer.session, start, end, timer.now)
+      active += seconds
+      if (timer.session.taskId) {
+        map.set(timer.session.taskId, (map.get(timer.session.taskId) ?? 0) + seconds)
+      }
+    }
+    return { taskSeconds: map, completedSeconds: completed, activeSeconds: active }
+  }, [sessions, timer.session, timer.now, today])
+
+  const activeSession = timer.session ?? null
+  const focusSeconds = completedSeconds + activeSeconds
+
+  const focusStateFor = useCallback(
+    (task: Task): TaskFocusState => {
+      if (!activeSession) return 'idle'
+      if (activeSession.taskId === task.id) return timer.isRunning ? 'running' : 'paused'
+      return 'blocked'
+    },
+    [activeSession, timer.isRunning],
+  )
+
+  const handleStart = useCallback(
+    (task: Task) =>
+      runFocus(async () => {
+        const target = Math.min(
+          MAX_FOCUS_MINUTES,
+          Math.max(1, task.estimatedMinutes ?? savedDefault ?? DEFAULT_FOCUS_MINUTES),
+        )
+        try {
+          await startFocusSession({ taskId: task.id, targetMinutes: target })
+          toast(`开始专注 ${target} 分钟`)
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '无法开始专注', { tone: 'error' })
+        }
+      }),
+    [runFocus, savedDefault, toast],
+  )
+
+  const handlePause = useCallback(
+    () =>
+      runFocus(async () => {
+        if (!timer.session) return
+        try {
+          await pauseFocusSession(timer.session.id)
+          toast('已暂停，计时已冻结')
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '暂停失败', { tone: 'error' })
+        }
+      }),
+    [runFocus, timer.session, toast],
+  )
+
+  const handleResume = useCallback(
+    () =>
+      runFocus(async () => {
+        if (!timer.session) return
+        try {
+          await resumeFocusSession(timer.session.id)
+          toast('继续专注')
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '继续失败', { tone: 'error' })
+        }
+      }),
+    [runFocus, timer.session, toast],
+  )
+
+  const handleFinish = useCallback(
+    () =>
+      runFocus(async () => {
+        const session = timer.session
+        if (!session) return
+        try {
+          const finishedSession = await finishFocusSession(session.id, 'completed')
+          setFinished({
+            taskId: finishedSession.taskId,
+            seconds: finishedSession.elapsedSeconds,
+          })
+        } catch (error) {
+          toast(error instanceof Error ? error.message : '结束失败', { tone: 'error' })
+        }
+      }),
+    [runFocus, timer.session, toast],
+  )
 
   const handleToggle = useCallback(
     async (task: Task) => {
@@ -168,6 +300,10 @@ export function TodayPage() {
     setEditingTask(null)
   }, [])
 
+  const finishedTask = finished?.taskId
+    ? ((tasks ?? []).find((task) => task.id === finished.taskId) ?? null)
+    : null
+
   if (hasData === false) {
     return (
       <>
@@ -182,6 +318,33 @@ export function TodayPage() {
       </>
     )
   }
+
+  const renderTask = (task: Task) => (
+    <TaskItem
+      key={task.id}
+      task={task}
+      subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
+      knowledgeNodes={taskNodesById.get(task.id) ?? EMPTY_NODES}
+      onToggle={handleToggle}
+      onEdit={openEditTask}
+      onDelete={handleDelete}
+      footer={
+        <TaskFocusActions
+          task={task}
+          knowledgeNodes={taskNodesById.get(task.id) ?? EMPTY_NODES}
+          todaySeconds={taskSeconds.get(task.id) ?? 0}
+          state={focusStateFor(task)}
+          busy={focusBusy}
+          onStart={handleStart}
+          onPause={() => void handlePause()}
+          onResume={() => void handleResume()}
+          onFinish={() => void handleFinish()}
+          onUpdateKnowledge={setKnowledgeTask}
+          onAddQuestion={setQuestionTask}
+        />
+      }
+    />
+  )
 
   return (
     <>
@@ -198,6 +361,11 @@ export function TodayPage() {
         <div className="today-focus-line">
           <Flame aria-hidden="true" size={16} />
           今日专注 {formatMinutes(Math.round(focusSeconds / 60))}
+          {activeSeconds > 0 && (
+            <span className="today-focus-live">
+              含进行中 {formatMinutes(Math.round(activeSeconds / 60))}
+            </span>
+          )}
         </div>
       </header>
 
@@ -263,7 +431,11 @@ export function TodayPage() {
             {Math.round(focusSeconds / 60)}
             <small>分钟</small>
           </p>
-          <p className="stat-foot">只统计真实计时，不由任务完成推算</p>
+          <p className="stat-foot">
+            {activeSeconds > 0
+              ? `已落库 ${Math.round(completedSeconds / 60)} 分钟 · 进行中 ${Math.round(activeSeconds / 60)} 分钟`
+              : '只统计真实计时，不由任务完成推算'}
+          </p>
         </article>
 
         <article className="stat">
@@ -287,9 +459,9 @@ export function TodayPage() {
             <div className="card-head">
               <div>
                 <h2 id="today-tasks" className="card-title">
-                  今日任务
+                  今日条目
                 </h2>
-                <p className="card-sub">未完成的任务不会自动顺延，需要你决定下一步</p>
+                <p className="card-sub">直接在条目上开始计时；学完可更新知识档位或录一道错题</p>
               </div>
               <button type="button" className="btn btn-sm btn-ghost push" onClick={openNewTask}>
                 <Plus aria-hidden="true" />
@@ -313,19 +485,11 @@ export function TodayPage() {
               />
             ) : (
               <>
-                <ul className="task-list">
-                  {visibleTasks.map((task) => (
-                    <TaskItem
-                      key={task.id}
-                      task={task}
-                      subject={task.subjectId ? subjectById.get(task.subjectId) : undefined}
-                      knowledgeNodes={taskNodesById.get(task.id) ?? EMPTY_NODES}
-                      onToggle={handleToggle}
-                      onEdit={openEditTask}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </ul>
+                {openTasks.length === 0 ? (
+                  <p className="field-hint">今天安排的任务都完成了，可以在下面撤销或再加一条。</p>
+                ) : (
+                  <ul className="task-list">{visibleTasks.map(renderTask)}</ul>
+                )}
                 {hasMore && (
                   <button
                     type="button"
@@ -335,6 +499,12 @@ export function TodayPage() {
                   >
                     加载更多（还剩 {totalTasks - visibleTasks.length} 条）
                   </button>
+                )}
+                {doneTasks.length > 0 && (
+                  <details className="done-group" style={{ marginTop: 12 }}>
+                    <summary>已完成（{doneTasks.length}）</summary>
+                    <ul className="task-list">{doneTasks.map(renderTask)}</ul>
+                  </details>
                 )}
               </>
             )}
@@ -383,13 +553,32 @@ export function TodayPage() {
         <div className="stack" style={{ gap: 18 }}>
           <FocusCard timer={timer} tasks={tasks ?? []} />
 
+          <section className="card card-pad" aria-labelledby="due-hint">
+            <div className="card-head">
+              <div>
+                <h2 id="due-hint" className="card-title">
+                  待复习
+                </h2>
+                <p className="card-sub">今天到期的错题与复习项</p>
+              </div>
+              <RotateCcw aria-hidden="true" className="push muted" size={18} />
+            </div>
+            <p className="field-hint" style={{ marginBottom: 12 }}>
+              {dueQueue ? `今天有 ${dueQueue.total} 条到期复习。` : '正在读取复习队列…'}
+            </p>
+            <Link to="/review" className="btn btn-ghost btn-block">
+              进入复习
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </section>
+
           <section className="card card-pad" aria-labelledby="knowledge-hint">
             <div className="card-head">
               <div>
                 <h2 id="knowledge-hint" className="card-title">
-                  知识地图
+                  知识大纲
                 </h2>
-                <p className="card-sub">把任务挂到知识点上，时间才有去处</p>
+                <p className="card-sub">从条目进入知识点；这里看整体进度</p>
               </div>
               <BookOpen aria-hidden="true" className="push muted" size={18} />
             </div>
@@ -397,7 +586,7 @@ export function TodayPage() {
               当前有 {nodes.length} 个知识点、{subjects.length} 个科目。
             </p>
             <Link to="/knowledge" className="btn btn-ghost btn-block">
-              打开知识中心
+              打开知识大纲
               <ArrowRight aria-hidden="true" />
             </Link>
           </section>
@@ -412,6 +601,57 @@ export function TodayPage() {
         task={editingTask}
         defaultDate={today}
         onClose={closeComposer}
+      />
+
+      {knowledgeTask && (
+        <KnowledgeQuickUpdateDialog
+          key={knowledgeTask.id}
+          open
+          task={knowledgeTask}
+          nodes={taskNodesById.get(knowledgeTask.id) ?? EMPTY_NODES}
+          onClose={() => setKnowledgeTask(null)}
+        />
+      )}
+
+      {questionTask && (
+        <QuestionDialog
+          key={questionTask.id}
+          open
+          defaults={{
+            subjectId: questionTask.subjectId,
+            knowledgeIds: questionTask.knowledgeIds,
+            source: '今日任务',
+          }}
+          onClose={() => setQuestionTask(null)}
+        />
+      )}
+
+      <SessionFinishedDialog
+        open={Boolean(finished)}
+        task={finishedTask}
+        elapsedSeconds={finished?.seconds ?? 0}
+        busy={focusBusy}
+        onUpdateKnowledge={() => {
+          const task = finishedTask
+          setFinished(null)
+          if (task) setKnowledgeTask(task)
+        }}
+        onAddQuestion={() => {
+          const task = finishedTask
+          setFinished(null)
+          if (task) setQuestionTask(task)
+        }}
+        onCompleteTask={() => {
+          const task = finishedTask
+          if (!task) return
+          void setTaskStatus(task.id, 'done')
+            .then(() => {
+              toast('条目已完成')
+              setFinished(null)
+            })
+            .catch(() => toast('标记完成失败，请重试', { tone: 'error' }))
+        }}
+        onClose={() => setFinished(null)}
       />
     </>
   )

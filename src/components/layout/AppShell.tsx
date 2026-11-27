@@ -1,22 +1,15 @@
 import { NavLink } from 'react-router-dom'
-import {
-  BookOpen,
-  CalendarDays,
-  LayoutDashboard,
-  RotateCcw,
-  Settings2,
-  WifiOff,
-} from 'lucide-react'
+import { CalendarDays, LayoutDashboard, Settings2, WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { APP_NAME, APP_VERSION } from '@/config'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { formatDateHeading, todayKey } from '@/utils/date'
 
+// 信息架构减法：主导航只保留三项；知识与复习降为从今日条目进入的下一层，
+// 旧路由 /knowledge、/review 仍然可用（深链、书签不失效）。
 const NAV_ITEMS = [
   { to: '/', label: '今日', icon: LayoutDashboard, end: true },
   { to: '/plan', label: '计划', icon: CalendarDays, end: false },
-  { to: '/knowledge', label: '知识', icon: BookOpen, end: false },
-  { to: '/review', label: '复习', icon: RotateCcw, end: false },
   { to: '/settings', label: '我的', icon: Settings2, end: false },
 ] as const
 

@@ -1,7 +1,7 @@
 # 数据模型
 
 > 数据库：IndexedDB `study-desk`（Dexie 4）。本文件与 `src/db/db.ts` 必须同步更新。
-> 当前 schema：**v3**；Dexie 对应的浏览器 IndexedDB version 为 `30`（Dexie 版本号 ×10）。
+> 当前 schema：**v4**；Dexie 对应的浏览器 IndexedDB version 为 `40`（Dexie 版本号 ×10）。
 
 ## 1. 通用约定
 
@@ -178,7 +178,7 @@
 | entityId      | string                     | 实体主键；settings 用设置 key               |
 | op            | `create`/`update`/`delete` | 变更类型；软删除记 `delete`                 |
 | changedAt     | number                     | 毫秒时间戳                                  |
-| schemaVersion | number                     | 写入时的 schema 版本（当前 3）              |
+| schemaVersion | number                     | 写入时的 schema 版本（当前 4）              |
 
 索引：`id, [deviceId+seq], [entity+entityId], changedAt`。
 
@@ -188,7 +188,7 @@
 - 每次业务写入必须在**同一事务**内调用 `appendChange(tx, ...)`；事务回滚时指针一并回滚。
 - 多表流程按实体逐个记录（例如删除科目会记录科目 delete、知识点 delete、受影响任务 update）。
 - `syncMeta.deviceSeq` 只在事务内自增，禁止 UI 直接改。
-- v3 首次启动写 `syncMeta['changeLog.baseline'] = { schemaVersion: 3, startedAt, backfilled: false }`；
+- v3 首次启动写 `syncMeta['changeLog.baseline'] = { schemaVersion: 3, startedAt, backfilled: false }`；v4 沿用该标记（不重写、不补历史），新库 populate 时记录当前版本。
   已有数据**不补历史**，第一次导出仍是完整快照。
 - 追加型表 `attempts`、`reviewLogs` 现在也写 create 指针（`createQuestion` 的首答、`addAttempt`、`recordReview`）；
   应用时仍按 ID 去重追加，不参与内容冲突。`inboxItems` 暂无写入路径，仍只靠快照传播。

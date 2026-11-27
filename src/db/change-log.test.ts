@@ -150,16 +150,23 @@ describe('changeLog write contract', () => {
     let rows = await entries()
     expect(rows.map((row) => [row.entity, row.op])).toEqual([
       ['questions', 'create'],
+      ['attempts', 'create'],
       ['reviewItems', 'create'],
     ])
 
     await addAttempt(question.id, { answer: '队列', isCorrect: false })
     rows = await entries()
-    expect(rows.at(-1)).toMatchObject({ entity: 'reviewItems', op: 'update' })
+    expect(rows.slice(-2).map((row) => [row.entity, row.op])).toEqual([
+      ['attempts', 'create'],
+      ['reviewItems', 'update'],
+    ])
 
     const reviewItem = (await db.reviewItems.where('targetId').equals(question.id).toArray())[0]
     await recordReview(reviewItem.id, 'ok')
-    expect((await entries()).at(-1)).toMatchObject({ entity: 'reviewItems', op: 'update' })
+    expect((await entries()).slice(-2).map((row) => [row.entity, row.op])).toEqual([
+      ['reviewItems', 'update'],
+      ['reviewLogs', 'create'],
+    ])
 
     await softDeleteQuestion(question.id)
     const tail = (await entries()).slice(-2)

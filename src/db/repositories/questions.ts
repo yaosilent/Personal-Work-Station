@@ -64,6 +64,7 @@ export async function createQuestion(draft: QuestionDraft): Promise<Question> {
         createdAt: now,
       }
       await db.attempts.add(attempt)
+      await appendChange(tx, 'attempts', attempt.id, 'create')
 
       const reviewItem: ReviewItem = {
         id: createId('rev'),
@@ -148,6 +149,7 @@ export async function addAttempt(
       createdAt: Date.now(),
     }
     await db.attempts.add(attempt)
+    await appendChange(tx, 'attempts', attempt.id, 'create')
 
     let reviewItem: ReviewItem | null = null
     if (!input.isCorrect) {
@@ -236,6 +238,7 @@ export async function recordReview(
       note,
     }
     await db.reviewLogs.add(log)
+    await appendChange(tx, 'reviewLogs', log.id, 'create')
     return next
   })
 }

@@ -69,6 +69,9 @@ export function SyncMergeDialog({ open, onClose, onMerged }: SyncMergeDialogProp
       if (!preview) return
       try {
         const result = await applyMerge(preview, choices)
+        console.info(
+          `[sync] 合并完成：路径=${preview.kind === 'incremental' ? '增量' : '完整对比'}，应用 ${result.added + result.deleted + result.appended + result.tookRemote} 条`,
+        )
         const parts = [
           `新增 ${result.added}`,
           `删除 ${result.deleted}`,
@@ -159,6 +162,25 @@ export function SyncMergeDialog({ open, onClose, onMerged }: SyncMergeDialogProp
               <span className="badge badge-neutral">追加 {preview.appends.length}</span>
               <span className="badge badge-neutral">跳过 {preview.skipped}</span>
             </div>
+
+            {preview.kind === 'incremental' && !preview.alreadyMerged && (
+              <div className="banner" role="status">
+                <GitMerge size={16} aria-hidden="true" />
+                本次只需应用 {preview.changeCount} 条变更，没有整包逐表对比。
+              </div>
+            )}
+
+            {preview.kind === 'full' && preview.fallbackReason && (
+              <div className="banner" role="status">
+                <AlertTriangle size={16} aria-hidden="true" />
+                {preview.fallbackReason === 'baseline'
+                  ? '基线不一致，已切换完整对比'
+                  : preview.fallbackReason === 'gap'
+                    ? 'seq 缺口，已切换完整对比'
+                    : '这是完整快照包，已切换完整对比'}
+                {preview.conflicts.length > 0 ? `，共 ${preview.conflicts.length} 个冲突` : ''}。
+              </div>
+            )}
 
             {preview.alreadyMerged && (
               <div className="banner" role="status">

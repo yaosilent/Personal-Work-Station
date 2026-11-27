@@ -1,6 +1,14 @@
 import { db } from '@/db/db'
 import { getMeta, setMeta } from '@/db/repositories/meta'
-import type { BaseRecord } from '@/types/domain'
+import {
+  invalidateSyncBaselineInTx,
+  readSyncState,
+  SYNC_META_KEYS,
+  SYNC_EXCLUDED_TABLES,
+  type PeerSyncStates,
+  type SeqMap,
+} from '@/services/sync-state'
+import type { BaseRecord, ChangeLogEntry } from '@/types/domain'
 import { AppError } from '@/utils/errors'
 import type { StudyBoxBundle } from '@/services/studybox'
 
@@ -55,6 +63,17 @@ export interface MergePreview {
   sourceDeviceId: string
   exportedAt: string
   checksum: string
+  /** incremental：只应用 changes 指向的记录；full：按实体级完整对比。 */
+  kind: 'incremental' | 'full'
+  /** v3 回退原因；v2 包为空。 */
+  fallbackReason?: 'baseline' | 'gap' | 'snapshot'
+  /** 包内变化条数（v3）；v2 为 0。 */
+  changeCount: number
+  changesFromSeq?: number
+  changesToSeq?: number
+  /** v3：对端声明已应用到的本机 seq，用于推进本机导出游标。 */
+  ackSeq?: number
+  snapshotChecksum?: string | null
   adds: MergeRecord[]
   deletes: MergeRecord[]
   conflicts: MergeConflict[]
@@ -131,10 +150,31 @@ function conflictKey(entity: SyncEntity, id: string): string {
 }
 
 export async function buildMergePreview(bundle: StudyBoxBundle): Promise<MergePreview> {
-  if (bundle.manifest.formatVersion !== 2) {
+  if (bundle.manifest.formatVersion === 1) {
     throw new AppError('这是完整备份包，只能用“导入恢复”整体替换；合并请使用合并包')
   }
+  if (bundle.manifest.formatVersion === 3) {
+    return buildV3Preview(bundle)
+  }
+  if (bundle.manifest.formatVersion !== 2) {
+    throw new AppError(`不支持的合并包版本：${bundle.manifest.formatVersion}`)
+  }
+  return buildFullPreview(bundle, { kind: 'full', changeCount: 0 })
+}
 
+async function buildFullPreview(
+  bundle: StudyBoxBundle,
+  options: {
+    kind: 'incremental' | 'full'
+    changeCount: number
+    fallbackReason?: 'baseline' | 'gap' | 'snapshot'
+    changesFromSeq?: number
+    changesToSeq?: number
+    ackSeq?: number
+    snapshotChecksum?: string | null
+    alreadyMerged?: boolean
+  },
+): Promise<MergePreview> {
   const localData: Record<string, BaseRecord[]> = {}
   for (const table of db.tables) {
     localData[table.name] = (await table.toArray()) as BaseRecord[]
@@ -228,7 +268,254 @@ export async function buildMergePreview(bundle: StudyBoxBundle): Promise<MergePr
     conflicts,
     appends,
     skipped,
-    alreadyMerged: lastChecksum === bundle.manifest.checksum.value,
+    alreadyMerged: options.alreadyMerged ?? lastChecksum === bundle.manifest.checksum.value,
+    ...options,
+  }
+}
+
+async function buildV3Preview(bundle: StudyBoxBundle): Promise<MergePreview> {
+  const manifest = bundle.manifest
+  const source = manifest.sourceDeviceId
+  const allChanges = [...(bundle.changes ?? [])].sort((left, right) => left.seq - right.seq)
+  const toSeq = manifest.changesToSeq ?? 0
+  const fromSeq = manifest.changesFromSeq ?? toSeq
+  const state = await readSyncState()
+  const lastMerged = state.lastMergedSeq[source] ?? 0
+
+  if (manifest.mode === 'incremental' && toSeq <= lastMerged) {
+    console.info('[sync] 导入路径：该包已应用过，本次 0 条变更')
+    return {
+      sourceDeviceId: source,
+      exportedAt: manifest.exportedAt,
+      checksum: manifest.checksum.value,
+      kind: 'incremental',
+      changeCount: 0,
+      changesFromSeq: fromSeq,
+      changesToSeq: toSeq,
+      ackSeq: manifest.ackSeq,
+      snapshotChecksum: manifest.snapshotChecksum ?? null,
+      adds: [],
+      deletes: [],
+      conflicts: [],
+      appends: [],
+      skipped: 0,
+      alreadyMerged: true,
+    }
+  }
+
+  const pending = allChanges.filter((entry) => entry.seq > lastMerged)
+  const contiguous = pending.every(
+    (entry, index) => entry.seq === (pending[0]?.seq ?? 0) + index,
+  )
+  // 允许包从更早的 seq 开始（例如首次快照后对端还没有导出游标），只禁止真正的缺口。
+  const noGap = pending.length === 0 || fromSeq <= lastMerged + 1
+  const baselineOk = Boolean(
+    state.baseChecksum &&
+      manifest.baseSnapshotChecksum &&
+      state.baseChecksum === manifest.baseSnapshotChecksum,
+  )
+
+  if (
+    manifest.mode === 'incremental' &&
+    baselineOk &&
+    noGap &&
+    contiguous
+  ) {
+    console.info(`[sync] 导入路径：增量应用 ${pending.length} 条变更`)
+    return buildIncrementalPreview(bundle, pending, {
+      changeCount: allChanges.length,
+      changesFromSeq: fromSeq,
+      changesToSeq: toSeq,
+      ackSeq: manifest.ackSeq,
+      snapshotChecksum: manifest.snapshotChecksum ?? null,
+    })
+  }
+
+  const fallbackReason: 'baseline' | 'gap' | 'snapshot' = !baselineOk
+    ? 'baseline'
+    : !noGap || !contiguous
+      ? 'gap'
+      : 'snapshot'
+  console.info(
+    fallbackReason === 'snapshot'
+      ? '[sync] 导入路径：完整快照，已切换完整对比'
+      : `[sync] 导入路径：${fallbackReason === 'baseline' ? '基线不一致' : 'seq 缺口'}，已切换完整对比`,
+  )
+  return buildFullPreview(bundle, {
+    kind: 'full',
+    changeCount: allChanges.length,
+    fallbackReason,
+    changesFromSeq: fromSeq,
+    changesToSeq: toSeq,
+    ackSeq: manifest.ackSeq,
+    snapshotChecksum: manifest.snapshotChecksum ?? null,
+  })
+}
+
+async function buildIncrementalPreview(
+  bundle: StudyBoxBundle,
+  pending: ChangeLogEntry[],
+  meta: {
+    changeCount: number
+    changesFromSeq: number
+    changesToSeq: number
+    ackSeq?: number
+    snapshotChecksum: string | null
+  },
+): Promise<MergePreview> {
+  const source = bundle.manifest.sourceDeviceId
+  const state = await readSyncState()
+  const localDeviceId = await getMeta<string>('deviceId', '')
+  const cursor = state.peers[source]?.exportedSeq ?? 0
+
+  const locallyChanged = new Set<string>()
+  if (localDeviceId) {
+    const localChanges = await db.changeLog.where('deviceId').equals(localDeviceId).toArray()
+    for (const entry of localChanges) {
+      if (entry.seq > cursor) locallyChanged.add(conflictKey(entry.entity as SyncEntity, entry.entityId))
+    }
+  }
+
+  const latest = new Map<string, ChangeLogEntry>()
+  for (const entry of pending) {
+    latest.set(conflictKey(entry.entity as SyncEntity, entry.entityId), entry)
+  }
+
+  const remoteRows = new Map<string, Map<string, Record<string, unknown>>>()
+  for (const [entity, rows] of Object.entries(bundle.data)) {
+    const map = new Map<string, Record<string, unknown>>()
+    for (const row of rows) {
+      if (row && typeof (row as BaseRecord).id === 'string') {
+        map.set((row as BaseRecord).id, row as Record<string, unknown>)
+      }
+    }
+    remoteRows.set(entity, map)
+  }
+  const tombstoneKeys = new Set<string>()
+  for (const [entity, ids] of Object.entries(bundle.tombstones ?? {})) {
+    for (const id of ids) tombstoneKeys.add(conflictKey(entity as SyncEntity, id))
+  }
+
+  const adds: MergeRecord[] = []
+  const deletes: MergeRecord[] = []
+  const conflicts: MergeConflict[] = []
+  const appends: MergeRecord[] = []
+  let skipped = 0
+
+  const byEntity = new Map<string, Set<string>>()
+  for (const key of latest.keys()) {
+    const [entity, id] = key.split(':')
+    const ids = byEntity.get(entity) ?? new Set<string>()
+    ids.add(id)
+    byEntity.set(entity, ids)
+  }
+
+  for (const [entity, ids] of byEntity) {
+    if (SYNC_EXCLUDED_TABLES.has(entity)) continue
+    const table = db.table(entity)
+    if (!table) continue
+    const idList = [...ids]
+    const localRows = (await table.bulkGet(idList)) as Array<Record<string, unknown> | undefined>
+    const remoteEntityRows = remoteRows.get(entity)
+
+    idList.forEach((id, index) => {
+      const key = conflictKey(entity as SyncEntity, id)
+      const entry = latest.get(key)
+      if (!entry) return
+      const mine = localRows[index]
+      const remote = remoteEntityRows?.get(id)
+      const isTombstone = tombstoneKeys.has(key) || entry.op === 'delete'
+
+      if ((APPEND_ONLY_ENTITIES as readonly string[]).includes(entity)) {
+        if (!mine && remote && !isTombstone) {
+          appends.push({
+            entity: entity as SyncEntity,
+            id,
+            label: recordLabel(entity as SyncEntity, remote),
+            record: remote,
+          })
+        } else {
+          skipped += 1
+        }
+        return
+      }
+
+      if (isTombstone) {
+        if (!mine || mine.deletedAt !== null) {
+          skipped += 1
+          return
+        }
+        const deletedAt = typeof entry.changedAt === 'number' ? entry.changedAt : Date.now()
+        deletes.push({
+          entity: entity as SyncEntity,
+          id,
+          label: recordLabel(entity as SyncEntity, mine),
+          record: { ...mine, deletedAt, updatedAt: deletedAt },
+        })
+        return
+      }
+
+      if (!remote) {
+        skipped += 1
+        return
+      }
+      if (!mine) {
+        adds.push({
+          entity: entity as SyncEntity,
+          id,
+          label: recordLabel(entity as SyncEntity, remote),
+          record: remote,
+        })
+        return
+      }
+      if (mine.deletedAt !== null) {
+        // 本机已删除的实体不因对方保留旧版本而复活。
+        skipped += 1
+        return
+      }
+      if (sameRecord(mine as unknown as BaseRecord, remote as unknown as BaseRecord)) {
+        skipped += 1
+        return
+      }
+      if (locallyChanged.has(key)) {
+        conflicts.push({
+          entity: entity as SyncEntity,
+          id,
+          label: recordLabel(entity as SyncEntity, remote),
+          record: remote,
+          localUpdatedAt: typeof mine.updatedAt === 'number' ? mine.updatedAt : 0,
+          remoteUpdatedAt: typeof remote.updatedAt === 'number' ? remote.updatedAt : 0,
+          localSummary: summaryOf(entity as SyncEntity, mine as unknown as BaseRecord),
+          remoteSummary: summaryOf(entity as SyncEntity, remote as unknown as BaseRecord),
+        })
+        return
+      }
+      // 本机自上次同步后没改过这条记录，直接采用对方的当前版本。
+      adds.push({
+        entity: entity as SyncEntity,
+        id,
+        label: recordLabel(entity as SyncEntity, remote),
+        record: remote,
+      })
+    })
+  }
+
+  return {
+    sourceDeviceId: source,
+    exportedAt: bundle.manifest.exportedAt,
+    checksum: bundle.manifest.checksum.value,
+    kind: 'incremental',
+    changeCount: meta.changeCount,
+    changesFromSeq: meta.changesFromSeq,
+    changesToSeq: meta.changesToSeq,
+    ackSeq: meta.ackSeq,
+    snapshotChecksum: meta.snapshotChecksum,
+    adds,
+    deletes,
+    conflicts,
+    appends,
+    skipped,
+    alreadyMerged: false,
   }
 }
 
@@ -245,7 +532,7 @@ export async function applyMerge(
   }
   const now = Date.now()
 
-  await db.transaction('rw', db.tables, async () => {
+  await db.transaction('rw', db.tables, async (tx) => {
     for (const item of preview.adds) {
       await db.table(item.entity).put(item.record as never)
       result.added += 1
@@ -257,9 +544,15 @@ export async function applyMerge(
     }
 
     for (const item of preview.deletes) {
+      const local = (await db.table(item.entity).get(item.id)) as
+        | (Record<string, unknown> & { deletedAt?: number | null })
+        | undefined
+      if (!local) continue
+      const declared = (item.record as { deletedAt?: unknown }).deletedAt
+      const deletedAt = typeof declared === 'number' ? declared : now
       await db
         .table(item.entity)
-        .put({ ...(item.record as object), deletedAt: now, updatedAt: now } as never)
+        .put({ ...local, deletedAt, updatedAt: now } as never)
       result.deleted += 1
     }
 
@@ -273,17 +566,45 @@ export async function applyMerge(
       }
     }
 
-    await cleanupDanglingRelations(now)
+    const cleanupChanged = await cleanupDanglingRelations(now)
     await setMeta('sync.lastMergedAt', now)
     await setMeta('sync.lastMergedDevice', preview.sourceDeviceId)
     await setMeta('sync.lastMergedChecksum', preview.checksum)
+
+    if (preview.sourceDeviceId && preview.changesToSeq !== undefined) {
+      const merged = await getMeta<SeqMap>(SYNC_META_KEYS.lastMergedSeq, {})
+      await setMeta(SYNC_META_KEYS.lastMergedSeq, {
+        ...merged,
+        [preview.sourceDeviceId]: preview.changesToSeq,
+      })
+    }
+
+    // 对端在包里回报「已应用本机到 seq N」，推进本机对它的导出游标。
+    if (preview.sourceDeviceId && typeof preview.ackSeq === 'number' && preview.ackSeq > 0) {
+      const peers = await getMeta<PeerSyncStates>(SYNC_META_KEYS.peers, {})
+      const current = peers[preview.sourceDeviceId]?.exportedSeq ?? 0
+      if (preview.ackSeq > current) {
+        await setMeta(SYNC_META_KEYS.peers, {
+          ...peers,
+          [preview.sourceDeviceId]: { exportedSeq: preview.ackSeq },
+        })
+      }
+    }
+
+    // 清理悬空引用属于“不经过 changeLog”的写入，必须让下次导出回到 snapshot。
+    if (cleanupChanged > 0 || !preview.snapshotChecksum) {
+      await invalidateSyncBaselineInTx(tx)
+    } else {
+      await setMeta(SYNC_META_KEYS.baseChecksum, preview.snapshotChecksum)
+      await setMeta(SYNC_META_KEYS.baselineDirty, false)
+    }
   })
 
   return result
 }
 
-/** 合并后修正失效的科目/知识点引用，避免任务指向已删除的节点。 */
-async function cleanupDanglingRelations(now: number): Promise<void> {
+/** 合并后修正失效的科目/知识点引用，返回被改写的行数。 */
+async function cleanupDanglingRelations(now: number): Promise<number> {
   const [subjects, nodes, tasks, questions] = await Promise.all([
     db.subjects.toArray(),
     db.knowledgeNodes.toArray(),
@@ -350,4 +671,6 @@ async function cleanupDanglingRelations(now: number): Promise<void> {
     })
     .filter((question): question is NonNullable<typeof question> => question !== null)
   if (nextQuestions.length > 0) await db.questions.bulkPut(nextQuestions)
+
+  return orphanNodes.length + nextTasks.length + nextQuestions.length
 }

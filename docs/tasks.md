@@ -1,6 +1,6 @@
 # 任务清单、进度与优先级
 
-> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成；2B 真机问题已修复；阶段 3 完成；阶段 4 完成；阶段 5 完成（GitHub Pages 发布）
+> 状态快照：2026-11-27 · `0.2.0` · 阶段 1 完成；阶段 2A/2B 完成；2B 真机问题已修复；阶段 3 完成；阶段 4 完成；阶段 5 完成（GitHub Pages 发布）；线上真机验收通过
 > 图例：`[x]` 已完成并验证；`[~]` 已实现待验证/有已知限制；`[ ]` 未开始。
 > 每次迭代先改本文件，再写代码；完成项必须附验证方式。
 
@@ -136,6 +136,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | S5-03 | 仓库卫生         | [x]  | `.gitignore` 增加 `.trae-html-share-packages/`；`dist/`、`*.studybox` 继续忽略                                                                 |
 | S5-04 | 发布运维文档     | [x]  | `docs/deployment.md`：发布流程、Pages 设置、回滚（revert / re-run）、每周备份与升级前强制导出、两份保留且一份在项目外、发布前无 Key 核查；README 同步 |
 | S5-05 | 版本与推送       | [x]  | 四项校验全绿后打 annotated tag `v0.2.0`，push `main` 与 tag；`v0.1.0` 保持只读                                                               |
+| S5-06 | 线上真机验收     | [x]  | 2026-11-27，Android Chrome 打开 `https://yaosilent.github.io/Personal-Work-Station/`：安装、离线打开、更新提示与刷新后数据不丢；未覆盖 HarmonyOS / iOS |
 
 ## 3. P1 — 下一迭代（稳定性与体验）
 
@@ -177,7 +178,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | M3 知识中心             | [x]  | 树/移动/搜索/多对多                                            |
 | M4 错题/复习/统计       | [x]  | 已深化：60 天封顶、每日 20 条、证据面板、7/30 天与来源；非 FSRS |
 | M5 备份恢复             | [x]  | 整体替换，非合并                                               |
-| M6 双设备合并/冲突      | [x]  | v3 增量 + 整包降级；手机/PC 真机往返基础版通过；增量路径待真机复核                           |
+| M6 双设备合并/冲突      | [x]  | v3 增量 + 整包降级；双设备合并包往返与增量路径已于 2026-11-27 真机复核                     |
 | M7 AI                   | [x]  | AI 解析计划、出题、错题归因全部接入；人工确认，不自动写掌握度 |
 | M8 HTTPS 发布           | [x]  | GitHub Pages + Actions 自动部署；子路径 `/Personal-Work-Station/`；手机免电脑安装/离线/更新 |
 
@@ -192,6 +193,9 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | 子路径构建 | 设 `APP_BASE_PATH=/Personal-Work-Station/` 后 `npm run build` | `dist/index.html` 的 script/CSS/图标/manifest 均为 `/Personal-Work-Station/...`；SW 注册 `sw.js` 与 scope 同前缀 |
 | 根路径构建 | 不设环境变量 `npm run build`              | `dist/index.html` 仍为 `/assets/...`、`/icons/...`，本地与局域网不受影响    |
 | CI 工作流  | `.github/workflows/pages.yml`             | `main` 推送触发；`npm ci` → 四项 → build（带 base）→ upload/deploy；`pages:write` + `id-token:write`；并发组 `pages` |
+| 线上站点   | `curl` 根路径与全部引用资源               | 根路径 200；HTML 引用均为 `/Personal-Work-Station/...`；JS/CSS/sw.js/manifest/图标均 200；SW scope 同前缀           |
+| 真机 PWA   | Android Chrome + 该 HTTPS 域名            | 安装、离线打开、更新提示 → 刷新、刷新后数据不丢，均通过（2026-11-27）                                               |
+| 真机增量   | 手机 ↔ PC 合并包（v3，2026-11-27）        | 预览显示 N 条变更、删除不复活、冲突默认保留本机、同一包二次导入 0 变更                                             |
 | AI 建议    | Mock 三入口 + 失败注入                    | 并排预览/出题/归因可演示；取消、超时、401/CORS、Zod 失败均不写库             |
 | 复习/证据  | 单测                                     | 三档间隔 60 天封顶、队列 20 条；证据不足为 null；统计 7/30 天与来源展开       |
 | 桌面布局   | Headless Chrome 1440×1000                 | 正常；暗色令牌生效                                                          |
@@ -206,7 +210,7 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 
 ## 7. 下一步建议（按顺序）
 
-1. 阶段 5 已推送：用户在仓库 **Settings → Pages** 把 Source 选为 **GitHub Actions**，并完成手机端安装/离线/更新三项真机验收（详见 `docs/deployment.md`）。
-2. 阶段 2B 剩余：真机增量往返复核；changeLog 裁剪口径确定后再实现清理。
-3. 后续可做：学习复盘、掌握度证据趋势；P1 体验项按需排期。
-4. 说明：线上为 HTTPS 子路径部署；局域网 HTTP 仍不支持安装/离线，但合并包 SHA-256 有纯 JS 回退。
+1. 阶段 5 已完成并线上真机验收：安装、离线、更新与刷新后数据保持均通过；后续发布按 `docs/deployment.md` 自动部署。
+2. 阶段 2B 剩余：changeLog 裁剪口径确定后再实现清理；增量往返已于 2026-11-27 真机确认。
+3. 未覆盖：HarmonyOS 平板、iOS Safari、真实 AI provider（仅 Mock 与失败回退验证）。
+4. 后续可做：学习复盘、掌握度证据趋势；P1 体验项按需排期。

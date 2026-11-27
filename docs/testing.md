@@ -255,14 +255,17 @@ build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precac
 7. 结果写回本节并更新第 7 节声明；发现问题进 `docs/pitfalls.md`。
 
 > **执行结果（2026-11-27，用户真机）**：Android Chrome 安装、离线、锁屏计时、快速连点底栏、手机导出合并包 → PC 导入合并均通过。手机在安全上下文导出的包为 SHA-256；PC 若用局域网 HTTP 打开，应用会用纯 JS SHA-256 校验，不再要求 localhost。PWA 安装与 Service Worker 仍只在 HTTPS/localhost 生效。
+> **线上复验（2026-11-27，Android Chrome + `https://yaosilent.github.io/Personal-Work-Station/`）**：安装、离线打开、更新提示与刷新后数据不丢均通过；v3 增量往返（预览 N 条变更、删除不复活、冲突默认保留本机、同包二次导入 0 变更）通过。详见 5.6。
 
 ### 5.3 离线/PWA
 
 - [x] `npm run build && npm run preview` 后首次在线加载，再断网刷新，应用壳可打开（无头 Chrome 已验证）。
 - [x] 离线时显示离线横幅；核心页面可读，写入本地成功（无头 Chrome 已验证）。
-- [x] 安装到桌面后独立窗口打开，主题色/图标正确（Android Chrome 真机已验证）。
+- [x] 线上离线（2026-11-27，Android Chrome + HTTPS 域名）：联网打开一次后断网，从桌面图标重开，应用壳与今日页正常。
+- [x] 安装到桌面后独立窗口打开，主题色/图标正确（Android Chrome 真机已验证；含 2026-11-27 HTTPS 线上域名）。
 - [ ] 清空缓存/注销 SW 后能恢复正常加载。
 - [x] 更新提示（2026-11-27，无头 Chrome）：先 build `0.1.0` 并 preview，旧页注册 SW；替换为 `0.2.0` 构建后重载，旧 SW 继续服务旧 chunk（`index-b1jH1tAD.js`）并出现「有新版本可用」；点击「立即刷新」后 chunk 切到新构建。未刷新时不会混用新旧 chunk。
+- [x] 线上更新（2026-11-27，Android Chrome + HTTPS 域名）：出现更新提示 → 点击刷新 → 新版本生效，刷新后数据不丢。
 
 ### 5.4 边界
 
@@ -282,6 +285,21 @@ build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precac
 - [x] axe color-contrast：设置页/复习页在 light/dark 下均 0 violation（各 1 条 incomplete，属无法自动判定的背景）。
 - [x] 自定义对比度计算：light/dark 的 muted、amber、green、red、blue 文本组合 4.80–6.62，均 ≥ 4.5。
 
+### 5.6 阶段 5 线上真机验收（2026-11-27）
+
+- **环境**：Android Chrome，直接访问 `https://yaosilent.github.io/Personal-Work-Station/`（GitHub Pages，HTTPS，子路径部署；不连接电脑）。
+- **仓库侧前置**：Pages Source 已设为 GitHub Actions；工作流 [pages.yml](../.github/workflows/pages.yml) 的 build（四项校验 + 带 base 构建）与 deploy 均成功；站点根路径与全部引用资源返回 200，引用前缀为 `/Personal-Work-Station/`，SW 注册 URL 与 scope 同前缀。
+
+| 验收项           | 结果 | 说明                                                         |
+| ---------------- | ---- | ------------------------------------------------------------ |
+| 安装             | [x]  | Chrome 菜单安装到桌面，独立窗口打开                          |
+| 离线打开         | [x]  | 联网加载一次后断网，从图标重开，应用壳与页面正常              |
+| 更新提示与刷新   | [x]  | 出现「有新版本」提示，点击刷新后加载新版本                    |
+| 刷新后数据不丢   | [x]  | 业务数据仍在 IndexedDB，未被 SW 更新影响                      |
+| v3 增量往返      | [x]  | 预览显示 N 条变更；删除不复活；冲突默认保留本机；同包二次导入 0 变更 |
+
+- **未覆盖**：HarmonyOS 平板、iOS Safari、真实 AI provider（仅 Mock 与失败回退路径）。真机结果来自用户反馈，未保留设备型号与系统版本。
+
 ## 6. fake-indexeddb 注意事项
 
 - 每个测试文件独立进程/环境；`beforeEach` 调 `clearAllTables()`，不要依赖文件间顺序。
@@ -292,7 +310,7 @@ build       passed；入口 JS 278.82 kB (gzip 89.77 kB)；CSS 30.75 kB；precac
 
 ## 7. 无真机声明模板
 
-> 本次验证环境：Windows 11 + Chrome Headless（1440×1000、390×844 DPR2）+ Vitest/fake-indexeddb + Android Chrome 真机。
-> **已执行** Android Chrome 真机：安装、离线、锁屏计时、双设备合并包往返、快速切页。
-> **未单独验证** HarmonyOS 平板、iOS Safari。
+> 本次验证环境：Windows 11 + Chrome Headless（1440×1000、390×844 DPR2）+ Vitest/fake-indexeddb + Android Chrome 真机 + GitHub Pages HTTPS 线上站点。
+> **已执行** Android Chrome 真机：安装、离线、锁屏计时、双设备合并包往返（含 v3 增量）、快速切页；2026-11-27 在 `https://yaosilent.github.io/Personal-Work-Station/` 复验安装、离线打开、更新提示与刷新后数据不丢。
+> **未单独验证** HarmonyOS 平板、iOS Safari、真实 AI provider（仅 Mock 与失败回退路径）。
 > 真机结果来自用户反馈，未保留设备型号与系统版本；不能替 HarmonyOS/iOS 背书。

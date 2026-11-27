@@ -6,7 +6,7 @@ export const AI_PROVIDER_IDS = ['mock', 'openai-compatible'] as const
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number]
 
 /** 结构化建议的类型；Mock 据此返回可直接演示的 JSON。 */
-export type AiTaskKind = 'text' | 'plan' | 'questions' | 'error-type' | 'outline'
+export type AiTaskKind = 'text' | 'plan' | 'questions' | 'error-type' | 'outline' | 'mastery'
 
 export interface AiProviderConfig {
   provider: AiProviderId
@@ -105,6 +105,24 @@ function mockQuestionsJson(prompt: string): string {
   })
 }
 
+function mockMasteryJson(prompt: string): string {
+  const attempts = Number(/作答次数：(\d+)/.exec(prompt)?.[1] ?? 0)
+  const correct = Number(/答对次数：(\d+)/.exec(prompt)?.[1] ?? 0)
+  const rate = attempts > 0 ? correct / attempts : 0
+  const suggestedStatus =
+    attempts === 0 ? 'consolidating' : rate >= 0.8 ? 'mastered' : rate >= 0.5 ? 'consolidating' : 'learning'
+  return JSON.stringify({
+    judgement:
+      attempts === 0
+        ? 'Mock：还没有作答记录，先按“待巩固”给建议。'
+        : `Mock：作答 ${attempts} 次、答对 ${correct} 次，据此建议调整档位。`,
+    rationale:
+      'Mock 只依据真实作答统计给出建议，不推算掌握度；请结合自己的感受确认后再落库。',
+    suggestedStatus,
+    confidence: attempts >= 5 ? 'medium' : 'low',
+  })
+}
+
 function mockErrorTypeJson(prompt: string): string {
   const emptyAnswer = /我的答案：\s*（未填写）/.test(prompt)
   return JSON.stringify({
@@ -147,7 +165,9 @@ const mockProvider: AiProvider = {
             ? mockErrorTypeJson(request.prompt)
             : request.task === 'outline'
               ? mockOutlineJson(request.prompt)
-              : mockText(request.prompt)
+              : request.task === 'mastery'
+                ? mockMasteryJson(request.prompt)
+                : mockText(request.prompt)
     return {
       text,
       provider: 'mock',

@@ -5,7 +5,17 @@ import { knowledgeDraftSchema, type KnowledgeDraft } from '@/db/validation'
 import { assignMissingKnowledgeLevels } from '@/domain/knowledge'
 import { normalizeOutlineTitle } from '@/domain/outline'
 import { AppError } from '@/utils/errors'
-import type { KnowledgeLevel, KnowledgeNode, KnowledgeSource, KnowledgeStatus } from '@/types/domain'
+import type { Transaction } from 'dexie'
+import type {
+  KnowledgeLevel,
+  KnowledgeNode,
+  KnowledgeSource,
+  KnowledgeStatus,
+  MasteryAssessment,
+  MasteryConfidence,
+  MasteryEvidenceSnapshot,
+  MasterySource,
+} from '@/types/domain'
 
 const isActive = (node: KnowledgeNode) => node.deletedAt === null
 
@@ -92,15 +102,21 @@ export async function updateKnowledgeNode(
   } else if (parsed.parentId === null) {
     level = 'chapter'
   } else {
-    if (hasChildren) {
-      throw new AppError('含有子章节的知识点不能移动；请先调整或归档子章节')
+    // 只有真正改变父级时才做层级校验；原地编辑标题/笔记不应被旧子节点卡住。
+    if (parsed.parentId !== current.parentId) {
+      if (hasChildren) {
+        throw new AppError('含有子章节的知识点不能移动；请先调整或归档子章节')
+      }
+      const parent = await getKnowledgeNode(parsed.parentId)
+      if (!parent) throw new AppError('父级知识点不存在或已删除')
+      if (parent.subjectId !== current.subjectId) throw new AppError('暂不支持跨科目移动知识点')
+      if (parent.level !== 'chapter') throw new AppError('只能挂到大章节下作为小章节')
     }
-    const parent = await getKnowledgeNode(parsed.parentId)
-    if (!parent) throw new AppError('父级知识点不存在或已删除')
-    if (parent.subjectId !== current.subjectId) throw new AppError('暂不支持跨科目移动知识点')
-    if (parent.level !== 'chapter') throw new AppError('只能挂到大章节下作为小章节')
     level = 'section'
   }
+
+  const statusChanged = parsed.status !== current.status
+  const evidence = statusChanged ? await getMasteryEvidence(id) : null
 
   const next: KnowledgeNode = {
     ...current,
@@ -114,10 +130,26 @@ export async function updateKnowledgeNode(
     level,
     updatedAt: Date.now(),
   }
-  await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
-    await db.knowledgeNodes.put(next)
-    await appendChange(tx, 'knowledgeNodes', next.id, 'update')
-  })
+  await db.transaction(
+    'rw',
+    db.knowledgeNodes,
+    db.masteryAssessments,
+    ...CHANGE_LOG_TABLES,
+    async (tx) => {
+      await db.knowledgeNodes.put(next)
+      await appendChange(tx, 'knowledgeNodes', next.id, 'update')
+      if (statusChanged) {
+        await recordAssessment(tx, {
+          knowledgeId: id,
+          fromStatus: current.status,
+          toStatus: parsed.status,
+          source: 'manual',
+          rationale: '',
+          evidence,
+        })
+      }
+    },
+  )
   return next
 }
 
@@ -270,10 +302,109 @@ export async function promoteKnowledgeToSection(id: string): Promise<KnowledgeNo
   return next
 }
 
+/* ------------------------------------------------------------------ */
+/* 掌握度评估：只追加，不更新、不软删                                     */
+/* ------------------------------------------------------------------ */
+
 /**
- * 只改掌握档位，不动标题/笔记等字段。
- * 第 6 期会扩展为「档位 + 只追加评估记录」同事务（setKnowledgeStatusWithAssessment）。
+ * 证据快照：只统计与该知识点关联的真实作答与错题。
+ * 没有证据时返回全 0，调用方必须显示「暂无足够数据」，不得编造分数。
  */
+export async function getMasteryEvidence(knowledgeId: string): Promise<MasteryEvidenceSnapshot> {
+  const questions = await db.questions
+    .filter((question) => question.deletedAt === null && question.knowledgeIds.includes(knowledgeId))
+    .toArray()
+  const questionIds = new Set(questions.map((question) => question.id))
+
+  let attempts = 0
+  let correct = 0
+  let lastAttemptAt: number | null = null
+  if (questionIds.size > 0) {
+    const rows = await db.attempts.toArray()
+    for (const attempt of rows) {
+      if (!questionIds.has(attempt.questionId)) continue
+      attempts += 1
+      if (attempt.isCorrect === true) correct += 1
+      if (lastAttemptAt === null || attempt.createdAt > lastAttemptAt) {
+        lastAttemptAt = attempt.createdAt
+      }
+    }
+  }
+
+  return {
+    attempts,
+    correct,
+    correctRate: attempts > 0 ? correct / attempts : null,
+    wrongQuestionCount: questions.length,
+    lastReviewedAt: lastAttemptAt,
+  }
+}
+
+export async function listMasteryAssessments(
+  knowledgeId: string,
+  limit = 20,
+): Promise<MasteryAssessment[]> {
+  const rows = await db.masteryAssessments.where('knowledgeId').equals(knowledgeId).toArray()
+  return rows.sort((left, right) => right.createdAt - left.createdAt).slice(0, limit)
+}
+
+export interface AssessmentInput {
+  knowledgeId: string
+  fromStatus: KnowledgeStatus
+  toStatus: KnowledgeStatus
+  source: MasterySource
+  rationale?: string
+  evidence: MasteryEvidenceSnapshot | null
+  ai?: { isMock: boolean; model: string; confidence: MasteryConfidence } | null
+}
+
+async function recordAssessment(tx: Transaction, input: AssessmentInput): Promise<void> {
+  const assessment: MasteryAssessment = {
+    id: createId('ma'),
+    knowledgeId: input.knowledgeId,
+    fromStatus: input.fromStatus,
+    toStatus: input.toStatus,
+    source: input.source,
+    rationale: input.rationale ?? '',
+    evidence: input.evidence,
+    ai: input.ai ?? null,
+    createdAt: Date.now(),
+  }
+  await db.masteryAssessments.add(assessment)
+  await appendChange(tx, 'masteryAssessments', assessment.id, 'create')
+}
+
+/**
+ * 改档位 + 追加一条评估记录，同一事务。
+ * 评估记录只追加，保留来源（manual / ai-confirmed / evidence），不覆盖历史。
+ */
+export async function setKnowledgeStatusWithAssessment(
+  input: AssessmentInput,
+): Promise<KnowledgeNode> {
+  const current = await db.knowledgeNodes.get(input.knowledgeId)
+  if (!current || current.deletedAt !== null) throw new AppError('知识点不存在或已删除')
+  if (input.fromStatus !== current.status) {
+    // 记录里的 fromStatus 以数据库当前值为准，避免并发造成的假历史。
+    input = { ...input, fromStatus: current.status }
+  }
+  if (current.status === input.toStatus) return current
+
+  const next: KnowledgeNode = { ...current, status: input.toStatus, updatedAt: Date.now() }
+  await db.transaction(
+    'rw',
+    db.knowledgeNodes,
+    db.masteryAssessments,
+    ...CHANGE_LOG_TABLES,
+    async (tx) => {
+      await db.knowledgeNodes.put(next)
+      await appendChange(tx, 'knowledgeNodes', next.id, 'update')
+      await recordAssessment(tx, input)
+    },
+  )
+  return next
+}
+
+/** 手动改档位：同样留一条 manual 评估，来源可追溯。 */
 export async function setKnowledgeStatus(
   id: string,
   status: KnowledgeStatus,
@@ -281,12 +412,15 @@ export async function setKnowledgeStatus(
   const current = await db.knowledgeNodes.get(id)
   if (!current || current.deletedAt !== null) throw new AppError('知识点不存在或已删除')
   if (current.status === status) return current
-  const next: KnowledgeNode = { ...current, status, updatedAt: Date.now() }
-  await db.transaction('rw', db.knowledgeNodes, ...CHANGE_LOG_TABLES, async (tx) => {
-    await db.knowledgeNodes.put(next)
-    await appendChange(tx, 'knowledgeNodes', next.id, 'update')
+  const evidence = await getMasteryEvidence(id)
+  return setKnowledgeStatusWithAssessment({
+    knowledgeId: id,
+    fromStatus: current.status,
+    toStatus: status,
+    source: 'manual',
+    rationale: '',
+    evidence,
   })
-  return next
 }
 
 /**

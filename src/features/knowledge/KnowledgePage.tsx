@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BookOpen,
+  Brain,
   ChevronRight,
   FileUp,
   FolderPlus,
@@ -34,6 +35,7 @@ import { SubjectDialog } from '@/features/knowledge/SubjectDialog'
 import { AiQuestionDialog } from '@/features/knowledge/AiQuestionDialog'
 import { KnowledgeEvidencePanel } from '@/features/knowledge/KnowledgeEvidencePanel'
 import { OutlineImportDialog } from '@/features/knowledge/OutlineImportDialog'
+import { MasteryAssessDialog } from '@/features/knowledge/MasteryAssessDialog'
 import type { KnowledgeNode, Subject } from '@/types/domain'
 
 const EMPTY_SUBJECTS: Subject[] = []
@@ -46,6 +48,7 @@ interface NodeDetailProps {
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
   onGenerateQuestions: (node: KnowledgeNode) => void
+  onAssessMastery: (node: KnowledgeNode) => void
   onPromote: (node: KnowledgeNode) => void
 }
 
@@ -55,6 +58,7 @@ function NodeDetail({
   onDelete,
   onAddChild,
   onGenerateQuestions,
+  onAssessMastery,
   onPromote,
 }: NodeDetailProps) {
   const linkedTasks = useLiveQuery(() => listTasksLinkedToKnowledge(node.id), [node.id])
@@ -127,6 +131,14 @@ function NodeDetail({
           <Sparkles aria-hidden="true" />
           生成练习题
         </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => onAssessMastery(node)}
+        >
+          <Brain aria-hidden="true" />
+          AI 评估掌握度
+        </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEdit(node)}>
           <Pencil aria-hidden="true" />
           编辑
@@ -159,6 +171,7 @@ interface TreeRowProps {
   onDelete: (node: KnowledgeNode) => void
   onAddChild: (node: KnowledgeNode) => void
   onGenerateQuestions: (node: KnowledgeNode) => void
+  onAssessMastery: (node: KnowledgeNode) => void
   onPromote: (node: KnowledgeNode) => void
 }
 
@@ -175,6 +188,7 @@ const TreeRow = memo(function TreeRow({
   onDelete,
   onAddChild,
   onGenerateQuestions,
+  onAssessMastery,
   onPromote,
 }: TreeRowProps) {
   const nodeChildren = childNodes.get(node.id) ?? EMPTY_NODES
@@ -249,6 +263,7 @@ const TreeRow = memo(function TreeRow({
           onDelete={onDelete}
           onAddChild={onAddChild}
           onGenerateQuestions={onGenerateQuestions}
+          onAssessMastery={onAssessMastery}
           onPromote={onPromote}
         />
       )}
@@ -269,6 +284,7 @@ const TreeRow = memo(function TreeRow({
               onDelete={onDelete}
               onAddChild={onAddChild}
               onGenerateQuestions={onGenerateQuestions}
+              onAssessMastery={onAssessMastery}
               onPromote={onPromote}
             />
           ))}
@@ -293,6 +309,7 @@ export function KnowledgePage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const [importOpen, setImportOpen] = useState(false)
+  const [masteryNode, setMasteryNode] = useState<KnowledgeNode | null>(null)
   const [searchParams] = useSearchParams()
   const focusNodeId = searchParams.get('node')
   const focusNode = useMemo(
@@ -532,6 +549,7 @@ export function KnowledgePage() {
             onDelete={handleNodeDelete}
             onAddChild={openNewChild}
             onGenerateQuestions={openAiQuestions}
+            onAssessMastery={setMasteryNode}
             onPromote={handlePromote}
           />
         ))}
@@ -800,6 +818,21 @@ export function KnowledgePage() {
           nodes={subjectNodes}
           onClose={() => setImportOpen(false)}
           onImported={() => setExpanded(new Set())}
+        />
+      )}
+
+      {masteryNode && (
+        <MasteryAssessDialog
+          key={masteryNode.id}
+          open
+          node={masteryNode}
+          subjectName={activeSubject?.name ?? '当前科目'}
+          chapterTitle={
+            masteryNode.parentId
+              ? (nodes.find((node) => node.id === masteryNode.parentId)?.title ?? null)
+              : null
+          }
+          onClose={() => setMasteryNode(null)}
         />
       )}
     </>

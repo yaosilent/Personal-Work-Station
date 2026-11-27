@@ -3,10 +3,13 @@ import { db, clearAllTables } from '@/db/db'
 import {
   createKnowledgeNode,
   getKnowledgeNode,
+  getMasteryEvidence,
   importOutline,
   listKnowledgeNodes,
+  listMasteryAssessments,
   promoteKnowledgeToSection,
   setKnowledgeStatus,
+  setKnowledgeStatusWithAssessment,
   softDeleteKnowledgeSubtree,
   updateKnowledgeNode,
 } from '@/db/repositories/knowledge'
@@ -133,7 +136,77 @@ describe('knowledge status update', () => {
     expect(updated.status).toBe('mastered')
     expect((await getKnowledgeNode(child.id))?.status).toBe('mastered')
     expect((await getKnowledgeNode(child.id))?.title).toBe('二叉树')
-    expect(await db.changeLog.count()).toBe(before + 1)
+    // 一次改档位会同时写：节点 update + 评估 create 两条指针。
+    expect(await db.changeLog.count()).toBe(before + 2)
+  })
+})
+
+describe('mastery assessments', () => {
+  it('appends a manual assessment whenever the status changes', async () => {
+    const { child } = await seed()
+    await setKnowledgeStatus(child.id, 'mastered')
+
+    const rows = await listMasteryAssessments(child.id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      fromStatus: 'learning',
+      toStatus: 'mastered',
+      source: 'manual',
+    })
+    expect(rows[0].evidence).not.toBeNull()
+
+    // 相同档位不产生新记录，也不覆盖历史。
+    await setKnowledgeStatus(child.id, 'mastered')
+    expect(await listMasteryAssessments(child.id)).toHaveLength(1)
+  })
+
+  it('records the source when a status edit happens through updateKnowledgeNode', async () => {
+    const { child } = await seed()
+    await updateKnowledgeNode(child.id, {
+      subjectId: child.subjectId,
+      parentId: child.parentId,
+      title: child.title,
+      summary: '',
+      goal: '',
+      status: 'consolidating',
+      tags: [],
+      notes: '',
+    })
+
+    const rows = await listMasteryAssessments(child.id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ toStatus: 'consolidating', source: 'manual' })
+  })
+
+  it('keeps AI confirmation provenance and never rewrites older rows', async () => {
+    const { child } = await seed()
+    const evidence = await getMasteryEvidence(child.id)
+    expect(evidence).toEqual({
+      attempts: 0,
+      correct: 0,
+      correctRate: null,
+      wrongQuestionCount: 0,
+      lastReviewedAt: null,
+    })
+
+    await setKnowledgeStatusWithAssessment({
+      knowledgeId: child.id,
+      fromStatus: child.status,
+      toStatus: 'mastered',
+      source: 'ai-confirmed',
+      rationale: '连续做对 5 题',
+      evidence: { ...evidence, attempts: 5, correct: 5, correctRate: 1 },
+      ai: { isMock: true, model: 'mock-1', confidence: 'medium' },
+    })
+
+    const rows = await listMasteryAssessments(child.id)
+    expect(rows[0]).toMatchObject({
+      source: 'ai-confirmed',
+      rationale: '连续做对 5 题',
+      ai: { isMock: true, model: 'mock-1', confidence: 'medium' },
+    })
+    expect((await getKnowledgeNode(child.id))?.status).toBe('mastered')
+    expect(await db.masteryAssessments.count()).toBe(1)
   })
 })
 

@@ -23,14 +23,14 @@ npm run lint             # oxlint
 npm run build            # 类型 + 生产构建
 ```
 
-当前基线（2026-11-27，阶段 2B 后）：
+当前基线（2026-11-27，阶段 3 后）：
 
 ```text
-Test Files  18 passed (18)
-Tests       89 passed (89)
+Test Files  21 passed (21)
+Tests       109 passed (109)
 typecheck   passed
 lint        0 errors / 0 warnings
-build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
+build       passed；入口 JS 278.83 kB (gzip 89.76 kB)，precache 35
 ```
 
 > Vitest 在本机默认并发下 jsdom worker 偶发启动超时；`vite.config.ts` 固定 `test.maxWorkers: 2`，代价是单次全量约 130s。
@@ -90,11 +90,13 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - 全冲突：科目/知识点/任务各一条冲突，默认全部保留本机；逐项选「采用对方」后 3 条全部替换。
 - 只删除父知识点：子节点被级联归档，任务 `knowledgeIds` 清空但保留科目关联。
 
-### 3.7 `src/services/ai/provider.test.ts`（3）
+### 3.7 `src/services/ai/provider.test.ts`（6）
 
-- Mock 返回 `isMock=true` 且不联网。
+- Mock 返回 `isMock=true` 且不联网；对计划/出题/归因返回可被 Zod 校验的 JSON。
 - OpenAI 兼容配置缺 Base URL 时拒绝。
 - 密钥只进 sessionStorage，可读取/清除。
+- 401/403 → 中文「API Key 无效或没有权限」。
+- 网络/CORS 失败 → 中文 CORS 提示；`AbortError` → 中文超时提示。
 
 ### 3.8 `src/features/planner/TaskItem.test.tsx`（3）
 
@@ -157,6 +159,28 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - 正常父子关系只从根节点开始。
 - 父级已删除的活节点被提升为顶层并进入 `orphanIds`，不再静默消失。
 
+### 3.17 `src/services/ai/plan-suggest.test.ts`（6，阶段 3.1）
+
+- Zod 接受 `{tasks:[]}` 与裸数组；拒绝非 JSON、>30 条、空标题与不存在日期。
+- 草稿转换为 `ParsedTask` 对齐结构（tempId/date/subject/priority/knowledgeTitles）。
+- Mock 全流程返回可预览草稿，计划页数据不变（不写库）。
+- 超 8000 字、401、非法 JSON、非法形状均回退，tasks/subjects/plans 计数为 0。
+
+### 3.18 `src/services/ai/question-suggest.test.ts`（5，阶段 3.2）
+
+- Zod 拒绝 >3 题、空答案与非法错误类型；接受 `{questions:[]}` 与裸数组。
+- Mock 返回 1–3 题；只发送当前知识点，笔记按 1500 字截断；不写库。
+- 逐题接受后才 `createQuestion(source=ai)`，知识点 `status` 保持 `not_started`。
+- provider 失败时不写 questions/reviewItems。
+
+### 3.19 `src/services/ai/error-attribution.test.ts`（6，阶段 3.3）
+
+- Zod 拒绝非 JSON、非法错误类型与空原因。
+- Mock 建议阶段只读取，题目 `errorType` 不变。
+- 只发送本题四个文本字段，超长按 1500 字截断。
+- 确认后只改 `errorType`，题干/我的答案/正确答案/解析不变，attempts/reviewItems 计数不变。
+- provider 超时/失败时不写库。
+
 ## 4. 测试补齐清单（按优先级）
 
 | ID   | 用例                                               | 价值                             |
@@ -194,6 +218,9 @@ build       passed；入口 JS 278.67 kB (gzip 89.68 kB)，precache 31
 - [ ] 知识页：树行能直接看到「归档」；桌面与 390px 下编辑弹窗的「保存」始终可见，长表单只滚 body。
 - [ ] 孤儿修复：导入一份父级已归档的旧数据后，知识页把不可达节点显示为顶层并提示；重新指定上级或归档后提示消失。
 - [ ] 我的：AI 选 Mock → 测试连接返回 Mock 文本；保存配置后刷新页面，Key 为空（sessionStorage 随标签页）。
+- [ ] 计划 → Markdown 导入 → AI 解析：Mock 生成建议并与确定性解析并排显示；取消/返回修改后任务数为 0；改 Key 或断网后重试会回退确定性解析。
+- [ ] 知识 → 选中知识点 → 生成练习题：Mock 返回 1–2 题；编辑/删除后逐题接受；错题本出现新题且来源为 AI；知识点状态不变。
+- [ ] 复习 → 错题本 → AI 归因：采用建议后错误类型变化，我的答案与解析不变；点「不采用」不修改任何字段。
 - [ ] 我的 → 安装到设备：Chrome 菜单能安装（或显示正确指引）；安装后独立窗口打开。
 - [ ] 快速连点侧栏五项 10 次，最终页面与高亮一致，不出现“卡住不动”。
 

@@ -1,7 +1,7 @@
 # 架构说明与关键决策
 
 > 目标：让下一位协作者在不读完全部代码的情况下，知道「东西放在哪、为什么这样分层、哪些地方不能碰」。
-> 最后更新：2026-11-26
+> 最后更新：2026-11-27
 
 ## 1. 总体形态
 
@@ -30,7 +30,7 @@ features/* ──调用──► services/*（跨仓储流程）
 | 页面       | `src/features/*/`                           | 组合查询、交互、局部状态；不写 Dexie 查询细节                              |
 | 通用 UI    | `src/components/ui/`                        | Toast、Modal、ConfirmDialog、状态徽章、空状态                              |
 | Hooks      | `src/hooks/`                                | 计时状态、当前时间、异步动作、在线状态                                     |
-| 服务       | `src/services/`                             | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI provider |
+| 服务       | `src/services/`                             | Markdown 解析/导入、`.studybox` 导出/校验/恢复、合并预览/应用、AI 建议（解析计划/出题/错题归因） |
 | 领域纯函数 | `src/domain/`                               | 计时推导，不依赖 React/DOM                                                 |
 | 仓储       | `src/db/repositories/`                      | CRUD、事务、软删除、统计查询                                               |
 | Schema     | `src/db/db.ts`                              | 表、索引、版本与迁移                                                       |
@@ -72,6 +72,20 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 ```
 
 `setInterval` 只负责让界面重绘，不负责累加事实。刷新后从 IndexedDB 恢复会话并按当前时间重算。
+
+### 3.4 AI 建议
+
+```text
+用户触发（导入弹窗 / 知识点详情 / 错题详情）
+  → services/ai/{plan-suggest|question-suggest|error-attribution}
+  → provider.complete（Mock 或 BYOK）
+  → structured.requestStructured：提取 JSON + Zod 校验
+  → 返回草稿/建议，仅展示
+  → 用户逐条确认
+  → 复用现有写路径：importParsedPlan / createQuestion / updateQuestionErrorType
+```
+
+任何 AI 失败都在展示层结束：计划解析回退确定性解析；出题/归因显示错误并保留原数据。建议函数本身不访问数据库写接口。
 
 ## 4. 关键决策（ADR）
 
@@ -137,7 +151,13 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 
 - **背景**：AI 会引入密钥、CORS、数据外发、结果可靠性问题，不能阻塞核心闭环。
 - **决策**：`services/ai/provider.ts` 定义 provider 接口；默认 Mock 不联网；OpenAI 兼容 BYOK 只存 sessionStorage。AI 输出只作为建议展示，不自动写任务/复习/掌握度，必须人工确认。
-- **代价**：真实 provider 依赖对方 CORS；不同模型输出需 Zod 校验；当前没有生成入口，只完成接口边界。
+- **实现（阶段 3）**：
+  - `services/ai/structured.ts` 统一从模型文本中提取 JSON 并用 Zod 校验；非法 JSON/形状直接报错，不把半成品交给 UI。
+  - `plan-suggest.ts`：AI 解析计划 → 与确定性解析并排预览 → 用户逐条勾选/改标题/改日期 → 确认后仍调用 `importParsedPlan`；超 8000 字、超时、401/403、CORS、非法输出自动回退确定性解析。
+  - `question-suggest.ts`：只发送当前知识点的标题/简介/目标/笔记摘要，返回 1–3 题；接受后由用户确认调用 `createQuestion({source:'ai'})`，不改知识点状态。
+  - `error-attribution.ts`：发送题干/我的答案/正确答案/已有解析，返回建议错误类型与一句话原因；确认后调用 `updateQuestionErrorType`，只改错误类型、不覆盖用户答案。
+  - `config.ts` 从 settings + sessionStorage 组装配置；Key 不进 IndexedDB、`.studybox` 与日志。
+- **代价**：真实 provider 依赖对方 CORS；不同模型输出需 Zod 校验；Mock 结果必须在 UI 标注 `Mock AI`。
 
 ### ADR-010：合并包按实体对比，不按时间戳猜
 
@@ -153,6 +173,13 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - **边界**：本阶段不改变 `services/sync.ts` 的整包合并逻辑，合并写入也不补指针（changeLog 增量留到下一阶段）。
 - **收益**：指针体积小、事务内一致；回滚不会留下孤儿记录；后续按 `[deviceId+seq]` 直接导出增量。
 - **代价**：多表流程需要逐实体记录；合并/演示数据等批量路径暂不写指针，需在增量同步阶段补齐或继续走整包快照。
+
+### ADR-013：AI 建议与业务写入分离
+
+- **背景**：把「生成」和「落库」写在同一个服务里，最容易在超时重试或用户取消时悄悄写数据。
+- **决策**：`services/ai/*` 只做请求、Zod 校验与草稿转换，不导入任何写仓储；所有落库仍由 feature 在用户点击「确认/接受/采用」后调用已有仓储（且事务 + changeLog 不变）。
+- **收益**：取消、超时、401/403/CORS、Zod 失败都天然不写库；测试可直接断言数据库计数不变。
+- **代价**：UI 需要维护草稿状态（勾选、标题/日期编辑、逐题接受），代码量增加。
 
 ## 5. 路由
 

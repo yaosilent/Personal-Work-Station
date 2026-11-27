@@ -28,3 +28,6 @@ dist-ssr
 *.sw?
 .chrome-*/
 *.studybox
+
+# Trae 本地 HTML 分享包，不入仓、不参与构建
+.trae-html-share-packages/

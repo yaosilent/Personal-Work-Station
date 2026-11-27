@@ -187,12 +187,18 @@ export interface MetaRecord {
 
 export type ChangeAction = 'create' | 'update' | 'delete'
 
+/**
+ * 变更指针：只记录「哪台设备第几次改了哪个实体」，不存整条 payload。
+ * 同步时再按 entity + entityId 读取对应 id 的当前版本。
+ */
 export interface ChangeLogEntry {
   id: ID
+  deviceId: string
+  /** 同设备内单调递增，由 syncMeta.deviceSeq 在事务内分配 */
+  seq: number
   entity: string
   entityId: ID
-  action: ChangeAction
+  op: ChangeAction
   changedAt: number
-  deviceId: string
   schemaVersion: number
 }

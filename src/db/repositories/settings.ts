@@ -5,10 +5,19 @@ import type { SettingRecord } from '@/types/domain'
 export const SETTING_KEYS = {
   defaultFocusMinutes: 'preferences.defaultFocusMinutes',
   lastBackupAt: 'backup.lastExportedAt',
+  /** 上次备份时的任务/错题基数，用于判断“新增 > 30 条”。 */
+  lastBackupCounts: 'backup.lastCounts',
+  /** 用户手动关闭备份提醒的时间；关闭后 3 天内不再展示。 */
+  backupReminderDismissedAt: 'backup.reminderDismissedAt',
   aiProvider: 'ai.provider',
   aiBaseUrl: 'ai.baseUrl',
   aiModel: 'ai.model',
 } as const
+
+export interface BackupCounts {
+  tasks: number
+  questions: number
+}
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const record = await db.settings.get(key)
@@ -31,8 +40,28 @@ export async function setDefaultFocusMinutes(minutes: number): Promise<void> {
   await setSetting(SETTING_KEYS.defaultFocusMinutes, safe)
 }
 
+/** 记录备份时间与当时的任务/错题数量；只写 settings 表，不涉及业务数据。 */
 export async function markBackupExported(timestamp: number): Promise<void> {
-  await setSetting(SETTING_KEYS.lastBackupAt, timestamp)
+  const [tasks, questions] = await Promise.all([
+    db.tasks.filter((task) => task.deletedAt === null).count(),
+    db.questions.filter((question) => question.deletedAt === null).count(),
+  ])
+  const counts: BackupCounts = { tasks, questions }
+  await Promise.all([
+    setSetting(SETTING_KEYS.lastBackupAt, timestamp),
+    setSetting(SETTING_KEYS.lastBackupCounts, counts),
+  ])
+}
+
+export async function getLastBackupCounts(): Promise<BackupCounts> {
+  const value = await getSetting<BackupCounts>(SETTING_KEYS.lastBackupCounts, {
+    tasks: 0,
+    questions: 0,
+  })
+  return {
+    tasks: typeof value?.tasks === 'number' ? value.tasks : 0,
+    questions: typeof value?.questions === 'number' ? value.questions : 0,
+  }
 }
 
 export async function getLastBackupAt(): Promise<number | null> {

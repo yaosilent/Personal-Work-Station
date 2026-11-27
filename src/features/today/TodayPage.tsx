@@ -6,11 +6,13 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  DatabaseBackup,
   Flame,
   ListTodo,
   Plus,
   Sparkles,
   Timer,
+  X,
 } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { EmptyState } from '@/components/ui/StatusBadge'
@@ -27,6 +29,7 @@ import {
 } from '@/db/repositories/tasks'
 import { listCompletedSessionsForDay } from '@/db/repositories/sessions'
 import { listSubjects } from '@/db/repositories/subjects'
+import { dismissBackupReminder, getBackupReminder } from '@/services/backup-reminder'
 import { TaskItem } from '@/features/planner/TaskItem'
 import { TaskComposer } from '@/features/planner/TaskComposer'
 import { FocusCard } from '@/features/focus/FocusCard'
@@ -47,6 +50,8 @@ export function TodayPage() {
   const subjects = useLiveQuery(() => listSubjects(), []) ?? []
   const nodes = useLiveQuery(() => listKnowledgeNodes(), []) ?? []
   const sessions = useLiveQuery(() => listCompletedSessionsForDay(today), [today]) ?? []
+  const backupReminder = useLiveQuery(() => getBackupReminder(), [])
+  const showBackupReminder = Boolean(backupReminder?.due && !backupReminder.dismissedRecently)
 
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]))
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
@@ -91,6 +96,15 @@ export function TodayPage() {
       })
     } catch {
       toast('删除失败', { tone: 'error' })
+    }
+  }
+
+  const handleDismissBackupReminder = async () => {
+    try {
+      await dismissBackupReminder()
+      toast(`已关闭提醒，${3} 天内不再出现`)
+    } catch {
+      toast('关闭提醒失败，请重试', { tone: 'error' })
     }
   }
 
@@ -149,6 +163,41 @@ export function TodayPage() {
           今日专注 {formatMinutes(Math.round(focusSeconds / 60))}
         </div>
       </header>
+
+      {showBackupReminder && backupReminder && (
+        <section className="card card-pad" aria-labelledby="backup-reminder-title">
+          <div className="card-head">
+            <div>
+              <h2 id="backup-reminder-title" className="card-title">
+                建议导出一份备份
+              </h2>
+              <p className="card-sub">数据只保存在这台设备；浏览器可能因空间不足清理本地存储。</p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn push"
+              aria-label="关闭备份提醒"
+              onClick={() => void handleDismissBackupReminder()}
+            >
+              <X />
+            </button>
+          </div>
+          <p className="field-hint">{backupReminder.reasons.join('；')}。</p>
+          <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <Link to="/settings" className="btn btn-sm btn-primary">
+              <DatabaseBackup aria-hidden="true" />
+              去导出 .studybox
+            </Link>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => void handleDismissBackupReminder()}
+            >
+              3 天内不再提醒
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="stats" aria-label="今日概览">
         <article className="stat">

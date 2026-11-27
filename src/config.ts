@@ -1,5 +1,5 @@
 export const APP_NAME = 'Study Desk'
-export const APP_VERSION = '0.1.0'
+export const APP_VERSION = '0.2.0'
 
 /** 专注时长预设（分钟） */
 export const FOCUS_PRESETS = [25, 45, 60, 90] as const

@@ -1,7 +1,7 @@
 {
   "name": "study-desk",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Study Desk — 移动端优先、Local-first 的个人学习工作台",
   "scripts": {

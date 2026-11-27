@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppErrorBoundary } from '@/components/layout/AppErrorBoundary'
 import { AppShell } from '@/components/layout/AppShell'
+import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt'
 import { ToastProvider } from '@/components/ui/Toast'
 
 const loadTodayPage = () =>
@@ -69,6 +70,7 @@ export function App() {
   return (
     <AppErrorBoundary>
       <ToastProvider>
+        <PwaUpdatePrompt />
         <HashRouter>
           <ScrollToTop />
           <RoutePreloader />

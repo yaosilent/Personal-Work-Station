@@ -7,6 +7,7 @@ import {
   GitMerge,
   HardDrive,
   Info,
+  RefreshCw,
   RotateCcw,
   Smartphone,
   Trash2,
@@ -17,6 +18,9 @@ import { SyncMergeDialog } from '@/features/settings/SyncMergeDialog'
 import { useToast } from '@/components/ui/Toast'
 import { useAsyncAction } from '@/hooks/useAsyncAction'
 import { useInstallPrompt } from '@/hooks/useInstallPrompt'
+import { usePwaUpdate } from '@/hooks/usePwaUpdate'
+import { applyPwaUpdate } from '@/services/pwa-update'
+import { getBackupReminder } from '@/services/backup-reminder'
 import { APP_NAME, APP_VERSION, FOCUS_PRESETS, MAX_FOCUS_MINUTES } from '@/config'
 import { db, SCHEMA_VERSION } from '@/db/db'
 import { exportJsonSnapshot } from '@/db/repositories/backup'
@@ -44,6 +48,8 @@ export function SettingsPage() {
 
   const defaultMinutes = useLiveQuery(() => getDefaultFocusMinutes(), [])
   const lastBackupAt = useLiveQuery(() => getLastBackupAt(), [])
+  const backupReminder = useLiveQuery(() => getBackupReminder(), [])
+  const pwa = usePwaUpdate()
   const counts = useLiveQuery(async () => {
     const [subjects, nodes, tasks, sessions] = await Promise.all([
       db.subjects.count(),
@@ -284,6 +290,21 @@ export function SettingsPage() {
                   : '从未导出'}
             </strong>
           </div>
+          <div className="metric-row">
+            <span>备份状态</span>
+            <strong>
+              {backupReminder === undefined
+                ? '…'
+                : backupReminder.due
+                  ? '建议备份'
+                  : '暂无需要'}
+            </strong>
+          </div>
+          {backupReminder?.due && backupReminder.reasons.length > 0 && (
+            <p className="field-hint" style={{ marginTop: 4 }}>
+              建议原因：{backupReminder.reasons.join('；')}。
+            </p>
+          )}
 
           <div className="row" style={{ gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
             <button
@@ -471,6 +492,27 @@ export function SettingsPage() {
             <span>数据 schema</span>
             <strong>v{SCHEMA_VERSION}</strong>
           </div>
+          <div className="metric-row">
+            <span>应用更新</span>
+            <strong>
+              {pwa.needRefresh
+                ? '有新版本'
+                : pwa.offlineReady
+                  ? '离线缓存已就绪'
+                  : '本次启动已是最新'}
+            </strong>
+          </div>
+          {pwa.needRefresh && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              style={{ marginTop: 10 }}
+              onClick={() => void applyPwaUpdate()}
+            >
+              <RefreshCw aria-hidden="true" />
+              刷新到新版本
+            </button>
+          )}
           <p className="field-hint" style={{ marginTop: 10 }}>
             当前已接入任务、专注记录、知识树、错题复习、合并包与 AI 接口边界；AI
             不会自动改计划或掌握度。

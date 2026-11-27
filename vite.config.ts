@@ -9,7 +9,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // prompt：新版本先等待，由用户点击「立即刷新」再 skipWaiting，避免旧页面混用新旧 chunk。
+      registerType: 'prompt',
       includeAssets: ['icons/icon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'Study Desk · 个人学习工作台',
@@ -48,8 +49,10 @@ export default defineConfig({
         // HashRouter 下所有路径最终都落在 index.html
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
+        // 关键：不能用 skipWaiting=true，否则新 SW 会立即接管并打乱旧页面。
+        // clientsClaim=true 让用户确认后新 SW 能接管当前页面并触发刷新。
         clientsClaim: true,
-        skipWaiting: true,
+        skipWaiting: false,
       },
       devOptions: {
         // 开发阶段默认关闭 SW，避免缓存干扰调试；构建产物中正常生成
@@ -76,5 +79,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
     restoreMocks: true,
+    // 并行 worker 过多时，本机 jsdom 启动会超时；限制并发保证 `npm test` 稳定。
+    maxWorkers: 2,
   },
 })

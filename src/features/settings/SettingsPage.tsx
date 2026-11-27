@@ -139,7 +139,10 @@ export function SettingsPage() {
       try {
         const manifest = await exportMergePackage()
         const total = Object.values(manifest.recordCounts).reduce((sum, count) => sum + count, 0)
-        toast(`已导出合并包（${total} 条记录）`)
+        const modeText = manifest.mode === 'incremental' ? '增量' : '完整快照'
+        toast(
+          `已导出合并包（${modeText}，${manifest.changeCount ?? 0} 条变更 / ${total} 条记录）`,
+        )
       } catch {
         toast('导出失败，请检查浏览器下载权限', { tone: 'error' })
       }

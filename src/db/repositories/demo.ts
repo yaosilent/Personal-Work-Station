@@ -1,6 +1,7 @@
 import { db } from '@/db/db'
 import { createId } from '@/db/id'
 import { SETTING_KEYS } from '@/db/repositories/settings'
+import { invalidateSyncBaselineInTx } from '@/services/sync-state'
 import { AppError } from '@/utils/errors'
 import { addDaysKey, parseDateKey, todayKey } from '@/utils/date'
 import type { KnowledgeNode, KnowledgeStatus, StudySession, Subject, Task } from '@/types/domain'
@@ -28,7 +29,7 @@ export async function hasAnyData(): Promise<boolean> {
  */
 export async function seedDemoData(options: { force?: boolean } = {}): Promise<DemoSeedResult> {
   const { force = false } = options
-  return db.transaction('rw', db.tables, async () => {
+  return db.transaction('rw', db.tables, async (tx) => {
     if (!force && (await hasAnyData())) {
       throw new AppError('本地已有数据，示例数据只能在空数据状态下载入')
     }
@@ -288,6 +289,8 @@ export async function seedDemoData(options: { force?: boolean } = {}): Promise<D
       updatedAt: now,
     })
     await db.syncMeta.put({ key: 'demo.seededAt', value: now, updatedAt: now })
+    // 示例数据是整表写入，不经过 changeLog：基线失效，下次导出强制 snapshot。
+    await invalidateSyncBaselineInTx(tx)
 
     return {
       subjects: subjects.length,
@@ -303,7 +306,8 @@ export async function resetToDemoData(): Promise<DemoSeedResult> {
 }
 
 export async function clearAllUserData(): Promise<void> {
-  await db.transaction('rw', db.tables, async () => {
+  await db.transaction('rw', db.tables, async (tx) => {
     await Promise.all(db.tables.map((table) => table.clear()))
+    await invalidateSyncBaselineInTx(tx)
   })
 }

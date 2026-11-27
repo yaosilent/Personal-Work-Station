@@ -25,10 +25,10 @@ MVP 主闭环已经跑通：**Markdown 导入 → 今日任务 → 专注计时 
 | P0-09 | 基础统计                      | [x]  | 完成率/专注/科目分配/知识状态分开                                                                            |
 | P0-10 | `.studybox` 导出/校验/恢复    | [x]  | 事务替换；checksum 算法白名单；全表与记录数校验；4 例测试                                                    |
 | P0-11 | PWA manifest + 图标           | [x]  | 192/512/maskable/apple-touch/svg                                                                             |
-| P0-12 | 单元测试与构建                | [x]  | Vitest 8 files / 38 例；生产构建通过                                                                         |
+| P0-12 | 单元测试与构建                | [x]  | Vitest 9 files / 39 例；生产构建通过                                                                         |
 | P0-13 | README 与五类约束文档         | [x]  | `docs/` 8 篇 + AGENTS.md + CLAUDE.md + .cursor 规则 + CHANGELOG 脚本                                         |
 | P0-14 | 真机走查（Android/HarmonyOS） | [~]  | 无设备；已做 7 档宽度/触控/离线无头审计，并写可执行真机清单（testing.md §5.2.1）                             |
-| P0-15 | 路由级 lazy 拆包              | [x]  | 5 页全部 lazy；入口 274 kB（gzip 88 kB），页面 chunk 13–30 kB                                                |
+| P0-15 | 路由级 lazy 拆包              | [x]  | 5 页全部 lazy；入口 275.49 kB（gzip 88.77 kB），页面 chunk 13–47 kB                                          |
 | P0-16 | git 初始化与首次提交          | [x]  | 首次提交 `feat: Study Desk MVP v0.1.0`；`.gitignore` 已覆盖预览文件                                          |
 | P0-17 | 合并包与冲突预览              | [x]  | v2 合并包；实体级对比、删除优先、冲突逐项选择、单事务、幂等；5 例测试                                        |
 | P0-18 | AI 接口边界                   | [x]  | Mock / OpenAI 兼容；Key 仅 sessionStorage；不自动写业务数据；3 例测试                                        |

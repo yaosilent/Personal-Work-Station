@@ -1,7 +1,7 @@
 # 数据模型
 
 > 数据库：IndexedDB `study-desk`（Dexie 4）。本文件与 `src/db/db.ts` 必须同步更新。
-> 当前 schema：**v2**；Dexie 对应的浏览器 IndexedDB version 为 `20`（Dexie 版本号 ×10）。
+> 当前 schema：**v3**；Dexie 对应的浏览器 IndexedDB version 为 `30`（Dexie 版本号 ×10）。
 
 ## 1. 通用约定
 
@@ -151,13 +151,38 @@
 
 ### 2.10 其他表
 
-| 表             | 字段                                                        | 状态                                                                    |
-| -------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Material       | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入                                                         |
-| InboxItem      | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入                                                         |
-| SettingRecord  | `key,value,updatedAt`                                       | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key） |
-| MetaRecord     | `key,value,updatedAt`                                       | 已用：`deviceId`、`sync.lastMergedAt/Device/Checksum`                   |
-| ChangeLogEntry | `entity,entityId,action,changedAt,deviceId,schemaVersion`   | 预留，当前未写入；changeLog 增量同步用                                  |
+| 表             | 字段                                                        | 状态                                                                                     |
+| -------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Material       | `subjectId,title,kind(note/image/pdf/link),text,url` + 通用 | 预留，UI 未接入；当前没有写入路径                                                        |
+| InboxItem      | `text,category,subjectId,knowledgeId,createdAt,processedAt` | 预留，UI 未接入                                                                          |
+| SettingRecord  | `key,value,updatedAt`                                       | 已用：默认专注时长、上次备份时间、AI provider/baseUrl/model（不含 Key）                  |
+| MetaRecord     | `key,value,updatedAt`                                       | 已用：`deviceId`、`deviceSeq`、`changeLog.baseline`、`sync.lastMergedAt/Device/Checksum` |
+| ChangeLogEntry | 见 2.11                                                     | 已用：所有业务写入在同一事务追加指针                                                     |
+
+### 2.11 ChangeLogEntry 变更指针（v3）
+
+| 字段          | 类型                       | 说明                                        |
+| ------------- | -------------------------- | ------------------------------------------- |
+| id            | string                     | 主键                                        |
+| deviceId      | string                     | 写入设备；与 `syncMeta.deviceId` 一致       |
+| seq           | number                     | 同设备内单调递增；事务内由 `deviceSeq` 分配 |
+| entity        | string                     | 表名（subjects/knowledgeNodes/tasks/...）   |
+| entityId      | string                     | 实体主键；settings 用设置 key               |
+| op            | `create`/`update`/`delete` | 变更类型；软删除记 `delete`                 |
+| changedAt     | number                     | 毫秒时间戳                                  |
+| schemaVersion | number                     | 写入时的 schema 版本（当前 3）              |
+
+索引：`id, [deviceId+seq], [entity+entityId], changedAt`。
+
+约定：
+
+- **只存指针**，不复制实体 payload；同步时按 `entity + entityId` 读取当前版本。
+- 每次业务写入必须在**同一事务**内调用 `appendChange(tx, ...)`；事务回滚时指针一并回滚。
+- 多表流程按实体逐个记录（例如删除科目会记录科目 delete、知识点 delete、受影响任务 update）。
+- `syncMeta.deviceSeq` 只在事务内自增，禁止 UI 直接改。
+- v3 首次启动写 `syncMeta['changeLog.baseline'] = { schemaVersion: 3, startedAt, backfilled: false }`；
+  已有数据**不补历史**，第一次导出仍是完整快照。
+- 追加型表（attempts/reviewLogs）当前不写指针，依靠整包快照传播。
 
 ## 3. 关系
 
@@ -177,21 +202,24 @@ Plan 1 ── N Task（taskIds 快照）
 
 ## 4. 索引与查询
 
-| 查询         | 实现                                                                |
-| ------------ | ------------------------------------------------------------------- |
-| 今日任务     | `tasks.where('date').equals(today)` + 过滤软删/取消                 |
-| 待重新安排   | `tasks.where('date').below(today)` + 过滤 done/cancelled            |
-| 待复习       | `reviewItems.orderBy('dueDate')` + `dueDate <= today` + pending     |
-| 今日会话     | `studySessions.where('startedAt').between(...)` 后按 `endedAt` 过滤 |
-| 知识点任务数 | `tasks.where('knowledgeIds').equals(id)`（multiEntry）              |
-| 科目时间分配 | 近 7 天 completed sessions，按 `subjectId` 聚合                     |
+| 查询         | 实现                                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| 今日任务     | `tasks.where('date').equals(today)` + 过滤软删/取消                           |
+| 待重新安排   | `tasks.where('date').below(today)` + 过滤 done/cancelled                      |
+| 待复习       | `reviewItems.orderBy('dueDate')` + `dueDate <= today` + pending               |
+| 今日会话     | `studySessions.where('startedAt').between(...)` 后按 `endedAt` 过滤           |
+| 知识点任务数 | `tasks.where('knowledgeIds').equals(id)`（multiEntry）                        |
+| 科目时间分配 | 近 7 天 completed sessions，按 `subjectId` 聚合                               |
+| 设备变更序列 | `changeLog.where('[deviceId+seq]').between([deviceId, from], [deviceId, to])` |
+| 实体变更轨迹 | `changeLog.where('[entity+entityId]').equals([entity, id])`                   |
 
 ## 5. 迁移历史
 
-| schema | 变更                                                                                                                                            | 数据变换   |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| v1     | 13 张表：subjects/knowledgeNodes/tasks/studySessions/questions/attempts/reviewItems/reviewLogs/materials/inboxItems/settings/syncMeta/changeLog | 初始       |
-| v2     | 新增 `plans`（`id, importedAt, createdAt`）                                                                                                     | 无；不清库 |
+| schema | 变更                                                                                                                                            | 数据变换                     |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| v1     | 13 张表：subjects/knowledgeNodes/tasks/studySessions/questions/attempts/reviewItems/reviewLogs/materials/inboxItems/settings/syncMeta/changeLog | 初始                         |
+| v2     | 新增 `plans`（`id, importedAt, createdAt`）                                                                                                     | 无；不清库                   |
+| v3     | `changeLog` 改为指针表（`id, [deviceId+seq], [entity+entityId], changedAt`）；写 `changeLog.baseline` 基线标记                                  | 无数据变换；不清库、不补历史 |
 
 迁移规则：
 

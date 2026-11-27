@@ -54,7 +54,7 @@ features/* ──调用──► services/*（跨仓储流程）
 ```text
 用户操作 → feature handler
   → repository/service（Zod 校验 + 事务）
-  → Dexie 写入
+  → Dexie 写入 + appendChange(tx, entity, entityId, op) 追加变更指针
   → useLiveQuery 自动刷新
   → toast / 关闭弹窗
 ```
@@ -144,6 +144,15 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 - **决策**：本地与远端快照逐实体比较；一方 tombstone 则删除优先；两边都活但内容不同 -> 冲突，默认跳过并由用户选择；追加型实体按 ID 去重；单事务写入，失败回滚。
 - **收益**：不会静默最后写入覆盖；重复导入幂等；可直接解释每个变更。
 - **代价**：整包快照比较，数据量大时开销高；尚未使用 changeLog 增量。
+
+### ADR-012：changeLog 是写入契约，不是业务数据副本
+
+- **背景**：增量同步需要知道「自上次导出后哪些实体变过」，但把整条 payload 写进 changeLog 会造成数据翻倍与隐私扩散。
+- **决策**：`src/db/change-log.ts` 提供 `appendChange(tx, entity, entityId, op)`，只存指针（deviceId + seq + entity + entityId + op）。所有业务写入必须与指针在**同一事务**内提交；`seq` 由 `syncMeta.deviceSeq` 事务内自增。
+- **约束**：调用方必须把 `db.changeLog`、`db.syncMeta` 加入事务作用域（可展开 `CHANGE_LOG_TABLES`）；软删除同样记 `delete`；v3 之前的既有数据不补历史，首次导出仍为完整快照。
+- **边界**：本阶段不改变 `services/sync.ts` 的整包合并逻辑，合并写入也不补指针（changeLog 增量留到下一阶段）。
+- **收益**：指针体积小、事务内一致；回滚不会留下孤儿记录；后续按 `[deviceId+seq]` 直接导出增量。
+- **代价**：多表流程需要逐实体记录；合并/演示数据等批量路径暂不写指针，需在增量同步阶段补齐或继续走整包快照。
 
 ## 5. 路由
 

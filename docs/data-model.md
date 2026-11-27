@@ -212,7 +212,7 @@ README.txt     人读说明
 
 `formatVersion=1` 是完整备份，只允许整体恢复；`formatVersion=2` 是合并包，manifest 的 `format` 仍为 `study-desk-studybox`，UI 通过版本与「导入合并」入口区分。
 
-校验顺序：ZIP 可解 → JSON 可解析 → format/formatVersion → schemaVersion ≤ 当前 → 全部已知表存在且为数组 → 记录数与 manifest 一致 → checksum（按 manifest 声明的算法）。任一失败不写库。
+校验顺序：ZIP 可解 → JSON 可解析 → format/formatVersion → schemaVersion ≤ 当前 → 全部已知表存在且为数组 → 记录数与 manifest 一致 → checksum（按 manifest 声明的算法）。任一失败不写库。SHA-256 优先用 `crypto.subtle`，不可用时用 `src/utils/sha256.ts` 纯 JS 实现，算法不降级；FNV 仅兼容旧包。
 
 恢复：单事务 `clear()` 所有表 → `bulkPut()` → 恢复本机 `deviceId`。失败整体回滚。**不是合并**。合并走 `buildMergePreview` / `applyMerge`，仅支持 `formatVersion=2`。
 

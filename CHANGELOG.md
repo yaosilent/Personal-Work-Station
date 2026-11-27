@@ -7,6 +7,14 @@
 
 ## 2026-11-27
 
+### 17:47 · 真机验收通过；合并包 SHA-256 增加局域网 HTTP 纯 JS 回退
+
+- Android Chrome 真机通过：安装、离线、锁屏计时、快速切页、手机导出合并包 → PC 导入合并。
+- 新增 `src/utils/sha256.ts` 纯 JS 实现：无 `crypto.subtle` 的 HTTP 环境仍按 SHA-256 校验，不降级为 FNV；补 5 个标准向量测试。
+- `.studybox` 测试增至 6 例（含无 subtle 回退）；总计 10 files / 45 tests。
+- 文档同步真机结论、checksum 限制与安装/离线边界。
+- 分支：`main`
+
 ### 17:16 · 修复 PWA 安装入口事件丢失：启动时捕获 beforeinstallprompt，设置页可直接安装；补充安卓/Chrome 安装指引；底栏与侧栏加入 touch-action 并空闲预加载页面 chunk，缓解快速连点切页；新增安装状态测试（9 files/39 tests）
 
 - 分支：`main`

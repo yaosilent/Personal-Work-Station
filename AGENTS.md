@@ -73,9 +73,9 @@ npm run log -- "一句话说明本次迭代"
 ## 6. 当前状态（2026-11-27）
 
 - MVP 闭环已跑通：导入 → 今日 → 专注 → 知识 → 错题/复习 → 统计 → `.studybox` → 合并包。
-- 验证：typecheck ✅、lint 0 error/26 warning、test 39 passed（9 files）、build ✅。
-- 已做：真机清单、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git 首次提交、安装入口修复。
-- 未做：真机实测、changeLog 增量同步、AI 生成能力接入主流程；快速连点切页已缓解，待真机复核。
+- 验证：typecheck ✅、lint 0 error/26 warning、test 45 passed（10 files）、build ✅（入口 275.49 kB / gzip 88.78）。
+- 已做：Android 真机验收、路由级 lazy、组件测试、M6 合并基础版、M7 AI 接口边界、git、安装入口修复、局域网 HTTP 的 SHA-256 回退。
+- 未做：changeLog 增量同步、AI 生成能力接入主流程、部分 P1 体验项；HarmonyOS 未单独验证。
 - 已知限制见 `docs/pitfalls.md`；不要把它们悄悄「修」成假象。
 
 ## 7. 禁止的「聪明」做法

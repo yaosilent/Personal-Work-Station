@@ -70,8 +70,8 @@
 ### B-05 备份校验算法不一致
 
 - **现象**：在 HTTPS 环境导出（SHA-256），到非安全上下文导入时若用 FNV 重算，必然校验失败。
-- **处理**：导入按 manifest 声明的算法重算；manifest 声明 SHA-256 但环境无 `crypto.subtle` 时直接报错，不再静默降级。
-- **状态**：已修复并加测试（缺表、记录数不一致、篡改均拒绝）。
+- **处理**：导入按 manifest 声明的算法重算；SHA-256 优先用 `crypto.subtle`，不可用时用 `utils/sha256.ts` 的纯 JS 实现，算法不变、不降级。FNV 仅用于兼容旧包。
+- **状态**：已修复并加测试（缺表、记录数不一致、篡改、无 subtle 的 SHA 包均覆盖）。
 
 ### B-06 恢复是整体替换，不是合并
 
@@ -189,9 +189,10 @@
 
 ### E-05 `crypto.subtle` 只在安全上下文可用
 
-- **行为**：HTTPS/localhost 有 SHA-256；普通 HTTP 局域网地址没有。
-- **处理**：导出时回退 FNV-1a；导入按 manifest 算法校验，SHA 包在无 subtle 环境直接报错。
-- **状态**：已处理。
+- **行为**：HTTPS/localhost 有 `crypto.subtle`；普通 HTTP 局域网地址没有。
+- **处理**：导出始终生成 SHA-256；校验优先用原生 subtle，缺失时用 `src/utils/sha256.ts` 纯 JS 实现。局域网 HTTP 也能导入手机在安全上下文导出的合并包，算法不变、不降级。
+- **限制**：纯 JS 对大包（接近 100 MB）会占用主线程更久；安装与 Service Worker 仍要求 HTTPS/localhost。
+- **状态**：已实现，`sha256.test.ts` + studybox 无 subtle 用例覆盖。
 
 ### E-06 AI BYOK 的密钥与 CORS
 

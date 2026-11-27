@@ -6,6 +6,7 @@ import { markBackupExported } from '@/db/repositories/settings'
 import { buildDatabaseSnapshot } from '@/db/repositories/backup'
 import { toDateKey } from '@/utils/date'
 import { AppError } from '@/utils/errors'
+import { sha256Hex } from '@/utils/sha256'
 
 /**
  * .studybox 是可直接分享给另一台设备的完整备份包。
@@ -49,10 +50,7 @@ export async function exportMergePackage(): Promise<StudyBoxManifest> {
   return exportBundle(2, 'study-desk-merge')
 }
 
-async function exportBundle(
-  formatVersion: 1 | 2,
-  filePrefix: string,
-): Promise<StudyBoxManifest> {
+async function exportBundle(formatVersion: 1 | 2, filePrefix: string): Promise<StudyBoxManifest> {
   const snapshot = await buildDatabaseSnapshot()
   const dataJson = JSON.stringify(snapshot.data)
   const checksum = await checksumText(dataJson)
@@ -209,13 +207,12 @@ async function checksumText(
         .join('')
       return { algorithm: 'SHA-256', value }
     } catch {
-      // 非安全上下文回退到快速校验；仍能发现损坏。
+      // 浏览器拒绝 digest 时走纯 JS 实现；算法不变，不降级校验强度。
     }
   }
-  if (algorithm === 'SHA-256') {
-    throw new AppError('当前环境不支持 SHA-256 校验，请用 HTTPS 或 localhost 打开后再导入')
-  }
-  return fnv1a(bytes)
+  // HTTPS/localhost 之外没有 crypto.subtle。这里用同一算法兜底，
+  // 让局域网 HTTP 也能导入手机在安全上下文里导出的合并包。
+  return { algorithm: 'SHA-256', value: sha256Hex(bytes) }
 }
 
 function fnv1a(bytes: Uint8Array): StudyBoxManifest['checksum'] {

@@ -1,7 +1,7 @@
 # 测试策略与验收记录
 
 > 原则：先保证「不丢数据 / 计时正确 / 导入可预测」，再补 UI 细节。
-> 最后更新：2026-11-26
+> 最后更新：2026-11-27
 
 ## 1. 测试分层
 
@@ -11,7 +11,7 @@
 | 服务/数据层 | Vitest + fake-indexeddb           | 导入事务、备份校验与恢复      | 已覆盖基础               |
 | 组件测试    | Testing Library                   | 表单校验、列表交互、空状态    | 已覆盖 TaskItem 基础交互 |
 | 端到端      | Playwright（待引入）              | 完整验收日、离线、移动视口    | 用无头 Chrome 手工替代   |
-| 真机        | Android Chrome / HarmonyOS 浏览器 | 触控、安装、锁屏计时          | 未执行                   |
+| 真机        | Android Chrome / HarmonyOS 浏览器 | 触控、安装、锁屏计时          | Android Chrome 已通过；HarmonyOS 未单独验证 |
 
 ## 2. 运行方式
 
@@ -26,11 +26,11 @@ npm run build            # 类型 + 生产构建
 当前基线（2026-11-27 17:20）：
 
 ```text
-Test Files  9 passed (9)
-Tests       39 passed (39)
+Test Files  10 passed (10)
+Tests       45 passed (45)
 typecheck   passed
 lint        0 errors / 26 warnings
-build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
+build       passed；入口 JS 275.49 kB (gzip 88.78 kB)，precache 31
 ```
 
 ## 3. 已覆盖用例
@@ -54,13 +54,14 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 - import：创建任务/缺失科目/Plan 原文，`[x]` 写为 done。
 - 全部重复时拒绝导入，任务数不增加。
 
-### 3.3 `src/services/studybox.test.ts`（5）
+### 3.3 `src/services/studybox.test.ts`（6）
 
 - 合法包恢复：写入科目、保留本机 `deviceId`。
 - 缺表拒绝（防止整体替换时静默清空该表）。
 - `recordCounts` 与数据长度不一致拒绝。
 - 篡改字节/无法解析时拒绝，数据库保持为空。
 - 种子数据导出→恢复：14 张表逐表计数/内容比对，恢复前多出的数据被替换。
+- 没有 `crypto.subtle` 时，SHA-256 包仍用纯 JS 算法校验通过。
 
 ### 3.4 `src/db/repositories/sessions.test.ts`（5）
 
@@ -102,6 +103,12 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 - 应用入口的全局监听仍能拿到事件，`canInstall` 变为 true。
 - 调用 `promptInstall()` 返回 `accepted`，事件消费后状态复位。
 
+### 3.10 `src/utils/sha256.test.ts`（5）
+
+- 空串、短 ASCII、多块长文本、56 字节填充边界、UTF-8 中文。
+- 结果与 Node `crypto.createHash('sha256')` 的已知向量一致。
+- 供局域网 HTTP 环境在无 `crypto.subtle` 时校验 SHA-256 包。
+
 ## 4. 测试补齐清单（按优先级）
 
 | ID   | 用例                                               | 价值                             |
@@ -117,6 +124,7 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 | T-09 | Markdown 同名多义知识点不误连                      | 导入正确性                       |
 | T-10 | 移动端任务完成/删除/撤销组件行为                   | ✅ TaskItem.test                 |
 | T-11 | `beforeinstallprompt` 在设置页懒加载前触发仍被捕获 | ✅ install-prompt.test           |
+| T-12 | 无 `crypto.subtle` 时 SHA-256 包仍能校验           | ✅ sha256.test / studybox.test   |
 
 ## 5. 手工验收清单
 
@@ -148,9 +156,9 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 
 > 无头审计（2026-11-26）：320/360/390/430/768/1024/1440 七档 `scrollWidth == clientWidth`；390px 触控仿真下 `.task-actions` 可见；主要按钮/勾选框/图标按钮命中区已补到 44px。该结果不能替代真机。
 
-### 5.2.1 真机执行步骤（待有设备时）
+### 5.2.1 真机执行步骤（Android 已执行）
 
-1. Android Chrome 打开 `http://<PC 局域网 IP>:4173`（先 `npm run preview`）；确认地址栏可安装/添加到主屏幕。
+1. 推荐 USB + ADB：`adb reverse tcp:4173 tcp:4173`，手机 Chrome 打开 `http://localhost:4173`，确认可安装/添加到主屏幕。只能用局域网 HTTP 时，跳过安装/离线，只测 UI、计时、导入导出。
 2. 安装后从桌面图标启动，确认独立窗口、状态栏颜色、图标不糊。
 3. 手机与 PC 各导入同一份 Markdown，确认重复检测按设备独立生效。
 4. 手机开始 25 分钟专注 → 锁屏 2 分钟 → 解锁，确认剩余时间正确；再锁屏至超过目标，回页面确认只结算一次。
@@ -158,11 +166,13 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 6. HarmonyOS 7 平板用系统浏览器重复 1、4、5，记录内核/版本与差异。
 7. 结果写回本节并更新第 7 节声明；发现问题进 `docs/pitfalls.md`。
 
+> **执行结果（2026-11-27，用户真机）**：Android Chrome 安装、离线、锁屏计时、快速连点底栏、手机导出合并包 → PC 导入合并均通过。手机在安全上下文导出的包为 SHA-256；PC 若用局域网 HTTP 打开，应用会用纯 JS SHA-256 校验，不再要求 localhost。PWA 安装与 Service Worker 仍只在 HTTPS/localhost 生效。
+
 ### 5.3 离线/PWA
 
 - [x] `npm run build && npm run preview` 后首次在线加载，再断网刷新，应用壳可打开（无头 Chrome 已验证）。
 - [x] 离线时显示离线横幅；核心页面可读，写入本地成功（无头 Chrome 已验证）。
-- [ ] 安装到桌面后独立窗口打开，主题色/图标正确（需真机/桌面安装）。
+- [x] 安装到桌面后独立窗口打开，主题色/图标正确（Android Chrome 真机已验证）。
 - [ ] 清空缓存/注销 SW 后能恢复正常加载。
 
 ### 5.4 边界
@@ -180,11 +190,12 @@ build       passed；入口 JS 275.49 kB (gzip 88.77 kB)，precache 31
 - 每个测试文件独立进程/环境；`beforeEach` 调 `clearAllTables()`，不要依赖文件间顺序。
 - Dexie 单例在同一测试文件内复用；不要 `db.delete()` 后继续用旧实例。
 - 事务在 fake-indexeddb 中仍是异步的，断言前必须 `await`。
-- `crypto.subtle` 在 Node 24 可用；CI 若用旧 Node 需提供 polyfill 或跳过 SHA 用例。
+- `crypto.subtle` 在 Node 24 可用；无 subtle 的 SHA-256 回退由 `sha256.test.ts` 与 studybox 用例覆盖。
 - `File`/`Blob` 由 jsdom 提供；`file.arrayBuffer()` 正常。
 
 ## 7. 无真机声明模板
 
-> 本次验证环境：Windows 11 + Chrome Headless（1440×1000、390×844 DPR2）+ Vitest/fake-indexeddb。
-> **未执行** Android 真机、HarmonyOS 平板、iOS Safari、PWA 安装后独立窗口、锁屏后台计时。
-> 上述项目需在具备设备时补测，不能以模拟结果替代。
+> 本次验证环境：Windows 11 + Chrome Headless（1440×1000、390×844 DPR2）+ Vitest/fake-indexeddb + Android Chrome 真机。
+> **已执行** Android Chrome 真机：安装、离线、锁屏计时、双设备合并包往返、快速切页。
+> **未单独验证** HarmonyOS 平板、iOS Safari。
+> 真机结果来自用户反馈，未保留设备型号与系统版本；不能替 HarmonyOS/iOS 背书。

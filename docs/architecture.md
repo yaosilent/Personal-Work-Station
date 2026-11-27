@@ -124,7 +124,7 @@ finish: elapsedSeconds = getElapsedSeconds(...); status=completed; endedAt=now
 
 - 背景：开发时 SW 缓存会让改动不生效，难以调试。
 - 决策：`devOptions.enabled=false`；`npm run build && npm run preview` 验证离线/安装。
-- 注意：`vite preview` 是 localhost，属于安全上下文，可用 SHA-256 与持久化存储 API。
+- 注意：`vite preview` 是 localhost，属于安全上下文，可用原生 `crypto.subtle` 与持久化存储 API；非安全上下文下 SHA-256 由 `utils/sha256.ts` 纯 JS 兜底。
 
 ### ADR-009：AI 只做可拒绝的建议层
 
@@ -170,11 +170,11 @@ npm run build     # tsc -b && vite build → dist/
 npm run preview   # 本地预览生产包
 ```
 
-部署：把 `dist/` 放到任意静态站点根目录；必须 HTTPS（localhost 例外）才能启用 SW、持久化存储、SHA-256。若部署在子路径，保持 `base` 默认相对路径并确认 `start_url: './'`。
+部署：把 `dist/` 放到任意静态站点根目录；必须 HTTPS（localhost 例外）才能启用 SW、安装与持久化存储。`.studybox` 校验不依赖安全上下文：原生 `crypto.subtle` 不可用时用纯 JS SHA-256，算法不降级。若部署在子路径，保持 `base` 默认相对路径并确认 `start_url: './'`。
 
 ## 9. 已知架构债
 
-- 入口已路由级 lazy（约 274 kB / gzip 88 kB）；设置页 chunk 仍较大，可按「备份/合并/AI」继续拆。
+- 入口已路由级 lazy（约 275 kB / gzip 89 kB）；设置页 chunk 仍较大，可按「备份/合并/AI」继续拆。
 - `TodayPage` 同时承担较多查询与展示逻辑，后续可拆 `useTodayData`。
 - `demo.ts` 的种子数据是手写映射，新增字段时容易漏；后续可改为 fixtures JSON。
 - 合并包是整包快照对比，不是 changeLog 增量；数据量大时需按 `docs/sync-design.md` 演进。

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import { db, clearAllTables } from '@/db/db'
 import { buildDatabaseSnapshot } from '@/db/repositories/backup'
@@ -108,6 +108,18 @@ describe('studybox backup', () => {
       expect(await table.toArray(), table.name).toEqual(expected[table.name])
     }
     expect((await db.syncMeta.get('deviceId'))?.value).toBe(deviceId)
+  })
+
+  it('verifies a SHA-256 package without crypto.subtle', async () => {
+    const file = await buildFile()
+    const original = globalThis.crypto
+    try {
+      vi.stubGlobal('crypto', {})
+      const bundle = await readStudyBoxFile(file)
+      expect(bundle.data.subjects).toHaveLength(1)
+    } finally {
+      vi.stubGlobal('crypto', original)
+    }
   })
 
   it('rejects a package that is missing a table', async () => {

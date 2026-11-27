@@ -48,6 +48,8 @@ npm run log -- "完成 xxx"   # 向 CHANGELOG 追加一条迭代记录
 - **安卓**：用 Chrome 打开，`⋮` → “安装应用”。夸克等浏览器可能只创建桌面快捷方式，不支持独立安装与离线。
 - **安卓 + 本机 localhost**：`adb reverse tcp:4173 tcp:4173` 后，手机 Chrome 打开 `http://localhost:4173`，即可安装与离线。
 
+> 注意：安装、Service Worker 与离线缓存只认 HTTPS/localhost；但 `.studybox` 合并包的导入/导出不依赖安全上下文。手机在安全上下文导出的 SHA-256 包，在局域网 HTTP 的电脑上会走纯 JS SHA-256 校验，不会降级成 FNV。
+
 ## 技术栈
 
 React 19 · TypeScript 7 · Vite 8 · React Router 7（HashRouter）· Dexie 4 / IndexedDB · Zod 4 · date-fns · fflate · vite-plugin-pwa · Vitest + Testing Library · oxlint + Prettier。样式为原生 CSS 设计令牌 + 语义类名，不引入 UI 框架。
@@ -85,8 +87,8 @@ scripts/          图标生成、CHANGELOG 追加
 - AI 只提供 provider 边界、Mock 与聊天补全调用，尚未接入「AI 解析计划 / 出题 / 归因」主流程。
 - 不含 FSRS、通知/后台计时、OCR、番茄 ToDo 联动。
 - 通知与后台属于渐进增强；计时的正确性只依赖时间戳，不依赖页面常开。
-- 尚未做真机（Android / HarmonyOS 平板）实机验证；响应式已在 320–1440px 用无头浏览器检查。
-- 入口 JS 约 274 kB（gzip 88 kB），五个页面已按路由拆包；设置页因包含备份与 AI 逻辑仍是较大 chunk。
+- Android Chrome 真机已通过安装、离线、锁屏计时、双设备合并包往返与快速切页；HarmonyOS 平板未单独验证。
+- 入口 JS 约 275 kB（gzip 89 kB），五个页面已按路由拆包；设置页因包含备份与 AI 逻辑仍是较大 chunk。
 
 ## 文档索引
 
